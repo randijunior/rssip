@@ -331,7 +331,8 @@ mod tests {
     use crate::transaction::fsm;
     use crate::transaction::timers::MockRetransTimer;
     use crate::transport::incoming::{IncomingInfo, IncomingRequest};
-    use crate::transport::{MockTransport, Packet, TransportMessage};
+    use crate::transport::mock::MockTransport;
+    use crate::transport::{Packet, TransportMessage};
 
     struct ClientTestContext {
         client: ClientTransaction,

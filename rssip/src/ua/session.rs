@@ -320,7 +320,8 @@ mod tests {
     use super::*;
     use crate::message::method::SipMethod;
     use crate::test_utils::{create_test_endpoint, create_test_request};
-    use crate::transport::{MockTransport, TransportHandle};
+    use crate::transport::TransportHandle;
+    use crate::transport::mock::MockTransport;
 
     fn create_test_invite() -> IncomingRequest {
         let transport = TransportHandle::new(MockTransport::new_udp());

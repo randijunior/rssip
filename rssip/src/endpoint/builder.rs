@@ -1,28 +1,36 @@
 use std::net::{SocketAddr, ToSocketAddrs};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::{io, mem};
 
-use crate::endpoint::EndpointInner;
 use crate::endpoint::plugin::{Plugin, Plugins};
+use crate::endpoint::{EndpointInner, WeakEndpointHandle};
 use crate::message::headers::{Accept, Allow, Supported};
 use crate::message::media_type::MediaType;
 use crate::message::method::SipMethod;
+use crate::resolver::{DomainResolver, SipDomainResolver};
 use crate::transport::tcp::TcpListener;
 use crate::transport::udp::UdpTransport;
 use crate::transport::ws::WebSocketListener;
-use crate::transport::{SipTransport, TransportHandle, TransportLayer};
+use crate::transport::{SipTransport, TransportHandle, TransportLayerBuilder};
 use crate::{Endpoint, Result};
 
 /// Builder for creating a new SIP `Endpoint`.
 pub struct EndpointBuilder {
     name: String,
     plugins: Plugins,
+    resolver: Option<DomainResolver>,
     allow: Allow,
     accept: Accept,
     supported: Supported,
     tcp: Vec<Box<dyn AddressResolver>>,
     udp: Vec<Box<dyn AddressResolver>>,
     ws: Vec<Box<dyn AddressResolver>>,
+    #[cfg(any(feature = "native-tls", feature = "rustls-tls"))]
+    tls: Vec<Box<dyn AddressResolver>>,
+    #[cfg(feature = "native-tls")]
+    native_tls_connector: Option<tokio_native_tls::TlsConnector>,
+    #[cfg(feature = "rustls-tls")]
+    rustls_connector: Option<tokio_rustls::TlsConnector>,
 }
 
 pub trait AddressResolver: Send + Sync {
@@ -43,12 +51,19 @@ impl EndpointBuilder {
         EndpointBuilder {
             name: String::new(),
             plugins: Plugins::default(),
+            resolver: None,
             accept: Accept::default(),
             allow: Allow::default(),
             supported: Supported::default(),
             tcp: Default::default(),
             udp: Default::default(),
             ws: Default::default(),
+            #[cfg(any(feature = "native-tls", feature = "rustls-tls"))]
+            tls: Default::default(),
+            #[cfg(feature = "native-tls")]
+            native_tls_connector: None,
+            #[cfg(feature = "rustls-tls")]
+            rustls_connector: None,
         }
     }
 
@@ -89,6 +104,29 @@ impl EndpointBuilder {
         self
     }
 
+    #[cfg(feature = "native-tls")]
+    pub fn with_native_tls_connector(
+        mut self,
+        connector: tokio_native_tls::TlsConnector,
+    ) -> EndpointBuilder {
+        self.native_tls_connector = Some(connector);
+        self
+    }
+
+    #[cfg(feature = "rustls-tls")]
+    pub fn with_rustls_connector(
+        mut self,
+        connector: tokio_rustls::TlsConnector,
+    ) -> EndpointBuilder {
+        self.rustls_connector = Some(connector);
+        self
+    }
+
+    pub fn with_resolver(mut self, resolver: impl SipDomainResolver) -> EndpointBuilder {
+        self.resolver = Some(resolver.into());
+        self
+    }
+
     pub fn insert_allow(&mut self, sip_method: SipMethod) {
         self.allow.push(sip_method);
     }
@@ -113,12 +151,27 @@ impl EndpointBuilder {
         }
 
         let endpoint = {
-            let endpoint = Arc::new_cyclic(|me: &std::sync::Weak<EndpointInner>| {
-                let handle = super::WeakEndpointHandle(me.clone());
-                let transport = TransportLayer::new(handle);
+            let inner = Arc::new_cyclic(|me: &Weak<EndpointInner>| {
+                let mut builder = TransportLayerBuilder::default();
+
+                builder.with_endpoint(WeakEndpointHandle(me.clone()));
+
+                if let Some(domain_resolver) = self.resolver {
+                    builder.with_domain_resolver(domain_resolver);
+                }
+
+                #[cfg(feature = "native-tls")]
+                if let Some(connector) = self.native_tls_connector {
+                    builder.with_native_tls_connector(connector);
+                }
+
+                #[cfg(feature = "rustls-tls")]
+                if let Some(connector) = self.rustls_connector {
+                    builder.with_rustls_connector(connector);
+                }
 
                 EndpointInner {
-                    transport,
+                    transport: builder.build(),
                     name: self.name,
                     allow: self.allow,
                     supported: self.supported,
@@ -127,7 +180,7 @@ impl EndpointBuilder {
                 }
             });
 
-            Endpoint { inner: endpoint }
+            Endpoint { inner }
         };
 
         let mut tcp_resolvers = mem::take(&mut self.tcp);

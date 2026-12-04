@@ -30,8 +30,7 @@ use self::tcp::TcpTransport;
 use self::ws::WebSocketTransport;
 use crate::endpoint::{Endpoint, WeakEndpointHandle};
 use crate::error::{Error, Result};
-#[cfg(test)]
-use crate::message::Request;
+
 use crate::message::SipMessage;
 use crate::message::uri::{HostPort, Scheme, Uri};
 use crate::parser::SipParser;
@@ -39,10 +38,16 @@ use crate::resolver::{DefaultResolver, DomainResolver, ServerAddresses, SipHost}
 
 // Core Transport modules
 mod decode;
+mod framing;
+
+#[cfg(test)]
+pub(crate) mod mock;
 
 pub mod incoming;
 pub mod outgoing;
 pub mod tcp;
+#[cfg(any(feature = "native-tls", feature = "rustls-tls"))]
+pub mod tls;
 pub mod udp;
 pub mod ws;
 
@@ -58,9 +63,25 @@ pub const MSG_HEADERS_END: &[u8] = b"\r\n\r\n";
 #[derive(Clone)]
 pub struct TransportLayer {
     endpoint: WeakEndpointHandle,
-    resolver: DomainResolver,
+    domain_resolver: DomainResolver,
     transports: Arc<Mutex<rustc_hash::FxHashMap<TransportKey, TransportHandle>>>,
+    #[cfg(feature = "rustls-tls")]
+    rustls_connector: Option<tokio_rustls::TlsConnector>,
+    #[cfg(feature = "native-tls")]
+    native_tls_connector: Option<tokio_native_tls::TlsConnector>,
 }
+
+#[derive(Default)]
+pub(crate) struct TransportLayerBuilder {
+    transports: rustc_hash::FxHashMap<TransportKey, TransportHandle>,
+    endpoint: Option<WeakEndpointHandle>,
+    domain_resolver: Option<DomainResolver>,
+    #[cfg(feature = "rustls-tls")]
+    rustls_connector: Option<tokio_rustls::TlsConnector>,
+    #[cfg(feature = "native-tls")]
+    native_tls_connector: Option<tokio_native_tls::TlsConnector>,
+}
+
 
 /// Trait for all SIP transport implementations.
 #[async_trait]
@@ -149,15 +170,36 @@ pub struct TransportMessage {
     pub packet: Packet,
 }
 
-impl TransportLayer {
-    pub(crate) fn new(endpoint: WeakEndpointHandle) -> Self {
-        Self {
-            endpoint,
-            transports: Default::default(),
-            resolver: DefaultResolver.into(),
-        }
+impl TransportLayerBuilder {
+    pub fn with_endpoint(&mut self, endpoint: WeakEndpointHandle) {
+        self.endpoint = Some(endpoint);
+    }
+    pub fn with_domain_resolver(&mut self, resolver: DomainResolver) {
+        self.domain_resolver = Some(resolver);
+    }
+    #[cfg(feature = "rustls-tls")]
+    pub fn with_rustls_connector(&mut self, connector: tokio_rustls::TlsConnector) {
+        self.rustls_connector = Some(connector);
+    }
+    #[cfg(feature = "native-tls")]
+    pub fn with_native_tls_connector(&mut self, connector: tokio_native_tls::TlsConnector) {
+        self.native_tls_connector = Some(connector);
     }
 
+    pub fn build(self) -> TransportLayer {
+        TransportLayer {
+            transports: Arc::new(Mutex::new(self.transports)),
+            endpoint: self.endpoint.unwrap_or_default(),
+            domain_resolver: self.domain_resolver.unwrap_or(DefaultResolver.into()),
+            #[cfg(feature = "native-tls")]
+            native_tls_connector: self.native_tls_connector,
+            #[cfg(feature = "rustls-tls")]
+            rustls_connector: self.rustls_connector,
+        }
+    }
+}
+
+impl TransportLayer {
     pub(crate) async fn select_transport(
         &self,
         socket_addr: SocketAddr,
@@ -180,6 +222,23 @@ impl TransportLayer {
             };
             let timeout = Duration::from_secs(1);
             WebSocketTransport::connect(url, timeout, self).await
+        } else if let TransportProtocol::Tls = protocol {
+            #[cfg(feature = "rustls-tls")]
+            if let Some(connector) = &self.rustls_connector {
+                use crate::transport::tls::TlsTransport;
+
+                TlsTransport::connect_rustls(&socket_addr.to_string(), connector, self).await
+            } else {
+                Err(Error::UnsupportedTransport)
+            }
+            #[cfg(feature = "native-tls")]
+            if let Some(connector) = &self.native_tls_connector {
+                use crate::transport::tls::TlsTransport;
+                TlsTransport::connect_native_tls(&socket_addr.to_string(), connector, self).await
+            } else {
+                Err(Error::UnsupportedTransport)
+            }
+          
         } else {
             Err(Error::UnsupportedTransport)
         }
@@ -256,7 +315,7 @@ impl TransportLayer {
             protocol: Some(transport),
         };
 
-        self.resolver.resolve(&sip_host).await
+        self.domain_resolver.resolve(&sip_host).await
     }
 
     pub(self) fn receive_message(&self, message: TransportMessage) {
@@ -293,12 +352,10 @@ impl TransportLayer {
 
         mandatory_headers.via.received = Some(packet.source.ip());
 
-        let info = IncomingInfo {
+        let incoming_info = Box::new(IncomingInfo {
             mandatory_headers,
             transport_msg: message,
-        };
-
-        let incoming_info = Box::new(info);
+        });
 
         match sip_message {
             SipMessage::Request(request) => {
@@ -321,17 +378,7 @@ impl TransportLayer {
     }
 
     pub fn resolver(&self) -> &DomainResolver {
-        &self.resolver
-    }
-}
-
-impl Default for TransportLayer {
-    fn default() -> Self {
-        Self {
-            endpoint: Default::default(),
-            resolver: DomainResolver::from(DefaultResolver),
-            transports: Default::default(),
-        }
+        &self.domain_resolver
     }
 }
 
@@ -456,110 +503,5 @@ impl Packet {
             source,
             time: SystemTime::now(),
         }
-    }
-}
-
-/// A mock transport, for testing purposes
-#[derive(Clone)]
-#[cfg(test)]
-pub(crate) struct MockTransport {
-    sent: Arc<Mutex<Vec<(Vec<u8>, SocketAddr)>>>,
-    addr: SocketAddr,
-    protocol: TransportProtocol,
-    fail_at: Option<usize>,
-}
-
-#[cfg(test)]
-impl MockTransport {
-    pub fn with_protocol(protocol: TransportProtocol) -> Self {
-        use std::net::Ipv4Addr;
-
-        let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
-        let port = protocol.default_port();
-        let mock = Self {
-            sent: Default::default(),
-            addr: SocketAddr::new(ip, port),
-            protocol,
-            fail_at: None,
-        };
-
-        mock
-    }
-
-    pub fn new_udp() -> Self {
-        Self::with_protocol(TransportProtocol::Udp)
-    }
-
-    pub fn new_tcp() -> Self {
-        Self::with_protocol(TransportProtocol::Tcp)
-    }
-
-    pub fn new_tls() -> Self {
-        Self::with_protocol(TransportProtocol::Tls)
-    }
-
-    pub fn last_request(&self) -> Option<Request> {
-        self.last_message().map(|msg| {
-            if let SipMessage::Request(req) = msg {
-                Some(req)
-            } else {
-                None
-            }
-        })?
-    }
-
-    pub fn sent_count(&self) -> usize {
-        self.sent.lock().unwrap().len()
-    }
-
-    pub fn last_message(&self) -> Option<SipMessage> {
-        let guard = self.sent.lock().unwrap();
-        guard
-            .last()
-            .map(|(buff, _)| buff)
-            .cloned()
-            .map(|b| SipParser::parse(&b).unwrap())
-    }
-
-    fn push_msg(&self, (buf_vec, address): (Vec<u8>, SocketAddr)) -> usize {
-        let mut guard = self.sent.lock().unwrap();
-        guard.push((buf_vec, address));
-        guard.len()
-    }
-}
-
-#[cfg(test)]
-#[async_trait::async_trait]
-impl SipTransport for MockTransport {
-    async fn send_msg(&self, buf: &[u8], address: &SocketAddr) -> crate::Result<usize> {
-        let current_count = self.push_msg((buf.to_vec(), *address));
-
-        if let Some(fail_at) = self.fail_at
-            && fail_at == current_count
-        {
-            return Err(crate::Error::Transport("Simulated failure".into()));
-        }
-
-        Ok(buf.len())
-    }
-
-    fn remote_addr(&self) -> Option<SocketAddr> {
-        None
-    }
-
-    fn protocol(&self) -> TransportProtocol {
-        self.protocol
-    }
-
-    fn local_addr(&self) -> SocketAddr {
-        self.addr
-    }
-
-    fn is_reliable(&self) -> bool {
-        self.protocol.is_reliable()
-    }
-
-    fn is_secure(&self) -> bool {
-        self.protocol.is_secure()
     }
 }

@@ -57,7 +57,7 @@ impl WebSocketTransport {
     pub async fn connect(
         url: impl IntoClientRequest,
         timeout: Duration,
-        transports: &TransportLayer,
+        transport_layer: &TransportLayer,
     ) -> Result<TransportHandle> {
         let mut request = url.into_client_request().map_err(IoError::other)?;
 
@@ -94,7 +94,7 @@ impl WebSocketTransport {
         };
         let transport = TransportHandle::new(ws_transport);
 
-        let transports_clone = transports.clone();
+        let transports_clone = transport_layer.clone();
         let transport_clone = transport.clone();
         // Handle connection in separate task
         tokio::spawn(handle_ws_connection(

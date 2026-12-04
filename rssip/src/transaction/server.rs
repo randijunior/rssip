@@ -374,8 +374,9 @@ mod tests {
     use crate::test_utils;
     use crate::transaction::fsm;
     use crate::transaction::timers::MockRetransTimer;
+    use crate::transport::TransportHandle;
     use crate::transport::incoming::IncomingRequest;
-    use crate::transport::{MockTransport, TransportHandle};
+    use crate::transport::mock::MockTransport;
 
     struct ServerTestContext {
         server: ServerTransaction,

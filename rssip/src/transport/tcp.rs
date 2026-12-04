@@ -3,18 +3,16 @@
 use std::net::SocketAddr;
 
 use async_trait::async_trait;
-use tokio::io::{AsyncWriteExt, ReadHalf, WriteHalf, split};
+use tokio::io::{AsyncWriteExt, WriteHalf, split};
 use tokio::net::{TcpListener as TokioTcpListener, TcpStream, ToSocketAddrs};
 use tokio::sync::Mutex;
-use tokio_stream::StreamExt;
 use tokio_util::codec::FramedRead;
 
-use super::decode::{FramedMessage, StreamingDecoder};
-use super::{
-    KEEPALIVE_RESPONSE, Packet, SipTransport, TransportHandle, TransportMessage, TransportProtocol,
-};
-use crate::error::{Error, Result};
+use super::decode::StreamingDecoder;
+use super::{SipTransport, TransportHandle, TransportProtocol};
+use crate::error::Result;
 use crate::transport::TransportLayer;
+use crate::transport::framing::framing_read;
 
 /// TCP transport implementation.
 ///
@@ -30,7 +28,10 @@ pub struct TcpTransport {
 }
 
 impl TcpTransport {
-    pub(crate) async fn connect<A>(addr: A, transports: &TransportLayer) -> Result<TransportHandle>
+    pub(crate) async fn connect<A>(
+        addr: A,
+        transport_layer: &TransportLayer,
+    ) -> Result<TransportHandle>
     where
         A: ToSocketAddrs + Send,
     {
@@ -52,12 +53,12 @@ impl TcpTransport {
         });
 
         // TODO: Start keep-alive timer.
-        transports.register_transport(transport.key(), transport.clone());
+        transport_layer.register_transport(transport.key(), transport.clone());
 
-        let transports = transports.clone();
+        let transports = transport_layer.clone();
         let tcp = transport.clone();
         tokio::spawn(async move {
-            if let Err(err) = tcp_read(read_half, remote_addr, tcp, transports).await {
+            if let Err(err) = framing_read(read_half, remote_addr, tcp, transports).await {
                 log::warn!("An error occured; error = {:#}", err);
             }
         });
@@ -155,43 +156,10 @@ impl TcpListener {
         });
         transports.register_transport(transport.key(), transport.clone());
 
-        if let Err(err) = tcp_read(read_half, addr, transport, transports).await {
+        if let Err(err) = framing_read(read_half, addr, transport, transports).await {
             log::warn!("An error occured; error = {:#}", err);
         }
 
         Ok(())
     }
-}
-
-async fn tcp_read(
-    mut framed: FramedRead<ReadHalf<TcpStream>, StreamingDecoder>,
-    peer: SocketAddr,
-    transport: TransportHandle,
-    transports: TransportLayer,
-) -> Result<()> {
-    loop {
-        match framed.next().await {
-            Some(Ok(FramedMessage::Complete(data))) => {
-                let packet = Packet::new(data, peer);
-                let transport = transport.clone();
-                let msg = TransportMessage { transport, packet };
-
-                transports.receive_message(msg);
-            }
-            Some(Ok(FramedMessage::KeepaliveRequest)) => {
-                transport.send_msg(KEEPALIVE_RESPONSE, &peer).await?;
-            }
-            Some(Ok(FramedMessage::KeepaliveResponse)) => (),
-            Some(Err(err)) => {
-                return Err(Error::Io(err));
-            }
-            None => {
-                log::info!("TCP connection disconnected: {}", peer);
-                transports.remove_transport(&transport.key());
-                break;
-            }
-        };
-    }
-
-    Ok(())
 }

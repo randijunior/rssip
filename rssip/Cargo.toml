@@ -25,6 +25,12 @@ hyper = { version = "1.0", default-features = false, features = ["http1", "serve
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 rustc-hash = "2.1.1"
+tokio-rustls = { workspace = true, optional = true }
+tokio-native-tls = { workspace = true, optional = true }
+
+[features]
+rustls-tls = ["dep:tokio-rustls"]
+native-tls = ["dep:tokio-native-tls"]
 
 
 [dev-dependencies]
