@@ -1,11 +1,12 @@
 //! TLS transport implementation for SIP.
 
-use crate::Result;
 use std::net::SocketAddr;
 
-use tokio::io::{AsyncWriteExt,WriteHalf, split};
-use tokio::net::{TcpStream};
+use tokio::io::{AsyncWriteExt, WriteHalf, split};
+use tokio::net::TcpStream;
 use tokio::sync::Mutex;
+
+use crate::Result;
 use crate::transport::{SipTransport, TransportHandle, TransportLayer, TransportProtocol};
 
 #[cfg(feature = "native-tls")]
@@ -66,9 +67,10 @@ impl TlsTransport {
     ) -> Result<TransportHandle> {
         use std::io;
 
-        use crate::transport::decode::StreamingDecoder;
         use rustls::pki_types::ServerName;
         use tokio_util::codec::FramedRead;
+
+        use crate::transport::decode::StreamingDecoder;
 
         let stream = TcpStream::connect(domain).await?;
 
@@ -112,9 +114,11 @@ impl TlsTransport {
         connector: &tokio_native_tls::TlsConnector,
         transport_layer: &TransportLayer,
     ) -> Result<TransportHandle> {
-        use crate::transport::decode::StreamingDecoder;
         use std::io;
+
         use tokio_util::codec::FramedRead;
+
+        use crate::transport::decode::StreamingDecoder;
 
         let stream = TcpStream::connect(domain).await?;
 

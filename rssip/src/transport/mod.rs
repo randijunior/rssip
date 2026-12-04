@@ -30,7 +30,6 @@ use self::tcp::TcpTransport;
 use self::ws::WebSocketTransport;
 use crate::endpoint::{Endpoint, WeakEndpointHandle};
 use crate::error::{Error, Result};
-
 use crate::message::SipMessage;
 use crate::message::uri::{HostPort, Scheme, Uri};
 use crate::parser::SipParser;
@@ -60,28 +59,18 @@ pub const KEEPALIVE_RESPONSE: &[u8] = b"\r\n";
 /// Marks the end of headers in a SIP message.
 pub const MSG_HEADERS_END: &[u8] = b"\r\n\r\n";
 
+type TransportMap = rustc_hash::FxHashMap<TransportKey, TransportHandle>;
+
 #[derive(Clone)]
 pub struct TransportLayer {
     endpoint: WeakEndpointHandle,
     domain_resolver: DomainResolver,
-    transports: Arc<Mutex<rustc_hash::FxHashMap<TransportKey, TransportHandle>>>,
+    transports: Arc<Mutex<TransportMap>>,
     #[cfg(feature = "rustls-tls")]
     rustls_connector: Option<tokio_rustls::TlsConnector>,
     #[cfg(feature = "native-tls")]
     native_tls_connector: Option<tokio_native_tls::TlsConnector>,
 }
-
-#[derive(Default)]
-pub(crate) struct TransportLayerBuilder {
-    transports: rustc_hash::FxHashMap<TransportKey, TransportHandle>,
-    endpoint: Option<WeakEndpointHandle>,
-    domain_resolver: Option<DomainResolver>,
-    #[cfg(feature = "rustls-tls")]
-    rustls_connector: Option<tokio_rustls::TlsConnector>,
-    #[cfg(feature = "native-tls")]
-    native_tls_connector: Option<tokio_native_tls::TlsConnector>,
-}
-
 
 /// Trait for all SIP transport implementations.
 #[async_trait]
@@ -170,33 +159,15 @@ pub struct TransportMessage {
     pub packet: Packet,
 }
 
-impl TransportLayerBuilder {
-    pub fn with_endpoint(&mut self, endpoint: WeakEndpointHandle) {
-        self.endpoint = Some(endpoint);
-    }
-    pub fn with_domain_resolver(&mut self, resolver: DomainResolver) {
-        self.domain_resolver = Some(resolver);
-    }
+#[derive(Default)]
+pub(crate) struct TransportLayerBuilder {
+    transports: TransportMap,
+    endpoint: Option<WeakEndpointHandle>,
+    domain_resolver: Option<DomainResolver>,
     #[cfg(feature = "rustls-tls")]
-    pub fn with_rustls_connector(&mut self, connector: tokio_rustls::TlsConnector) {
-        self.rustls_connector = Some(connector);
-    }
+    rustls_connector: Option<tokio_rustls::TlsConnector>,
     #[cfg(feature = "native-tls")]
-    pub fn with_native_tls_connector(&mut self, connector: tokio_native_tls::TlsConnector) {
-        self.native_tls_connector = Some(connector);
-    }
-
-    pub fn build(self) -> TransportLayer {
-        TransportLayer {
-            transports: Arc::new(Mutex::new(self.transports)),
-            endpoint: self.endpoint.unwrap_or_default(),
-            domain_resolver: self.domain_resolver.unwrap_or(DefaultResolver.into()),
-            #[cfg(feature = "native-tls")]
-            native_tls_connector: self.native_tls_connector,
-            #[cfg(feature = "rustls-tls")]
-            rustls_connector: self.rustls_connector,
-        }
-    }
+    native_tls_connector: Option<tokio_native_tls::TlsConnector>,
 }
 
 impl TransportLayer {
@@ -238,7 +209,6 @@ impl TransportLayer {
             } else {
                 Err(Error::UnsupportedTransport)
             }
-          
         } else {
             Err(Error::UnsupportedTransport)
         }
@@ -502,6 +472,35 @@ impl Packet {
             data,
             source,
             time: SystemTime::now(),
+        }
+    }
+}
+
+impl TransportLayerBuilder {
+    pub fn with_endpoint(&mut self, endpoint: WeakEndpointHandle) {
+        self.endpoint = Some(endpoint);
+    }
+    pub fn with_domain_resolver(&mut self, resolver: DomainResolver) {
+        self.domain_resolver = Some(resolver);
+    }
+    #[cfg(feature = "rustls-tls")]
+    pub fn with_rustls_connector(&mut self, connector: tokio_rustls::TlsConnector) {
+        self.rustls_connector = Some(connector);
+    }
+    #[cfg(feature = "native-tls")]
+    pub fn with_native_tls_connector(&mut self, connector: tokio_native_tls::TlsConnector) {
+        self.native_tls_connector = Some(connector);
+    }
+
+    pub fn build(self) -> TransportLayer {
+        TransportLayer {
+            transports: Arc::new(Mutex::new(self.transports)),
+            endpoint: self.endpoint.unwrap_or_default(),
+            domain_resolver: self.domain_resolver.unwrap_or(DefaultResolver.into()),
+            #[cfg(feature = "native-tls")]
+            native_tls_connector: self.native_tls_connector,
+            #[cfg(feature = "rustls-tls")]
+            rustls_connector: self.rustls_connector,
         }
     }
 }

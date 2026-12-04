@@ -392,7 +392,7 @@ pub(crate) fn is_token(b: u8) -> bool {
 }
 
 #[cfg(test)]
-mod tests { 
+mod tests {
     use super::*;
 
     #[test]
@@ -401,6 +401,6 @@ mod tests {
 o=- 4003940860 4003940860 IN IP4 192.168.100.37
 s=pjmedia
 b=AS:84";
-SdpParser::parse(&sdp).unwrap();
+        SdpParser::parse(&sdp).unwrap();
     }
 }

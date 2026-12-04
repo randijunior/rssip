@@ -1,14 +1,14 @@
-use crate::{
-    Result,
-    transport::{KEEPALIVE_RESPONSE, Packet, TransportMessage, decode::FramedMessage},
-};
 use std::net::SocketAddr;
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadHalf};
 use tokio_stream::StreamExt;
 use tokio_util::codec::FramedRead;
 
-use crate::transport::{TransportHandle, TransportLayer, decode::StreamingDecoder};
+use crate::Result;
+use crate::transport::decode::{FramedMessage, StreamingDecoder};
+use crate::transport::{
+    KEEPALIVE_RESPONSE, Packet, TransportHandle, TransportLayer, TransportMessage,
+};
 
 pub(super) async fn framing_read<S>(
     mut framed: FramedRead<ReadHalf<S>, StreamingDecoder>,

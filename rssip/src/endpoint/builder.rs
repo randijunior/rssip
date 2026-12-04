@@ -22,11 +22,11 @@ pub struct EndpointBuilder {
     allow: Allow,
     accept: Accept,
     supported: Supported,
-    tcp: Vec<Box<dyn AddressResolver>>,
-    udp: Vec<Box<dyn AddressResolver>>,
-    ws: Vec<Box<dyn AddressResolver>>,
+    tcpbindaddrs: Vec<Box<dyn AddressResolver>>,
+    udpbindaddrs: Vec<Box<dyn AddressResolver>>,
+    wsbindaddrs: Vec<Box<dyn AddressResolver>>,
     #[cfg(any(feature = "native-tls", feature = "rustls-tls"))]
-    tls: Vec<Box<dyn AddressResolver>>,
+    tlsbindaddrs: Vec<Box<dyn AddressResolver>>,
     #[cfg(feature = "native-tls")]
     native_tls_connector: Option<tokio_native_tls::TlsConnector>,
     #[cfg(feature = "rustls-tls")]
@@ -55,11 +55,11 @@ impl EndpointBuilder {
             accept: Accept::default(),
             allow: Allow::default(),
             supported: Supported::default(),
-            tcp: Default::default(),
-            udp: Default::default(),
-            ws: Default::default(),
+            tcpbindaddrs: Default::default(),
+            udpbindaddrs: Default::default(),
+            wsbindaddrs: Default::default(),
             #[cfg(any(feature = "native-tls", feature = "rustls-tls"))]
-            tls: Default::default(),
+            tlsbindaddrs: Default::default(),
             #[cfg(feature = "native-tls")]
             native_tls_connector: None,
             #[cfg(feature = "rustls-tls")]
@@ -71,7 +71,7 @@ impl EndpointBuilder {
     where
         A: AddressResolver + 'static,
     {
-        self.tcp.push(Box::new(addr));
+        self.tcpbindaddrs.push(Box::new(addr));
 
         self
     }
@@ -80,7 +80,7 @@ impl EndpointBuilder {
     where
         A: AddressResolver + 'static,
     {
-        self.udp.push(Box::new(addr));
+        self.udpbindaddrs.push(Box::new(addr));
         self
     }
 
@@ -88,7 +88,7 @@ impl EndpointBuilder {
     where
         A: AddressResolver + 'static,
     {
-        self.ws.push(Box::new(addr));
+        self.wsbindaddrs.push(Box::new(addr));
         self
     }
 
@@ -183,41 +183,47 @@ impl EndpointBuilder {
             Endpoint { inner }
         };
 
-        let mut tcp_resolvers = mem::take(&mut self.tcp);
-        let mut udp_resolvers = mem::take(&mut self.udp);
-        let mut ws_resolvers = mem::take(&mut self.ws);
+        let mut tcp_resolvers = mem::take(&mut self.tcpbindaddrs);
+        let mut udp_resolvers = mem::take(&mut self.udpbindaddrs);
+        let mut ws_resolvers = mem::take(&mut self.wsbindaddrs);
 
         let transports = &endpoint.inner.transport;
 
         while let Some(resolver) = tcp_resolvers.pop() {
             for addr in resolver.resolve()? {
-                let tcp = TcpListener::bind(addr).await?;
+                let tcpbindaddrs = TcpListener::bind(addr).await?;
                 log::info!(
                     "SIP TCP listener ready for incoming connections at: {}",
-                    tcp.local_addr()
+                    tcpbindaddrs.local_addr()
                 );
-                tokio::spawn(tcp.accept_clients(transports.clone()));
+                tokio::spawn(tcpbindaddrs.accept_clients(transports.clone()));
             }
         }
 
         while let Some(resolver) = udp_resolvers.pop() {
             for addr in resolver.resolve()? {
-                let udp = UdpTransport::bind(addr).await?;
-                log::info!("SIP UDP transport started, bound to: {}", udp.local_addr());
-                transports.register_transport(udp.key(), TransportHandle::new(udp.clone()));
+                let udpbindaddrs = UdpTransport::bind(addr).await?;
+                log::info!(
+                    "SIP UDP transport started, bound to: {}",
+                    udpbindaddrs.local_addr()
+                );
+                transports.register_transport(
+                    udpbindaddrs.key(),
+                    TransportHandle::new(udpbindaddrs.clone()),
+                );
 
-                tokio::spawn(udp.receive_datagram(transports.clone()));
+                tokio::spawn(udpbindaddrs.receive_datagram(transports.clone()));
             }
         }
 
         while let Some(resolver) = ws_resolvers.pop() {
             for addr in resolver.resolve()? {
-                let ws = WebSocketListener::bind(addr).await?;
+                let wsbindaddrs = WebSocketListener::bind(addr).await?;
                 log::info!(
                     "SIP WS listener ready for incoming connections at: {}",
-                    ws.local_addr()
+                    wsbindaddrs.local_addr()
                 );
-                tokio::spawn(ws.accept_clients(transports.clone()));
+                tokio::spawn(wsbindaddrs.accept_clients(transports.clone()));
             }
         }
 

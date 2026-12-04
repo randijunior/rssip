@@ -179,7 +179,11 @@ impl SessionDescription {
             .connection_information
             .as_ref()
             .map(|c| c.connection_address)
-            .or_else(|| self.connection_information.as_ref().map(|c| c.connection_address))
+            .or_else(|| {
+                self.connection_information
+                    .as_ref()
+                    .map(|c| c.connection_address)
+            })
     }
 }
 
@@ -306,7 +310,6 @@ pub struct Origin {
     pub addrtype: AddrType,
     pub unicast_address: String, // Change to Host
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Copy)]
 pub enum MediaType {

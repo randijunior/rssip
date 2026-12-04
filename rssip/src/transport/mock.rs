@@ -1,11 +1,8 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
-use crate::message::Request;
-use crate::message::SipMessage;
-
+use crate::message::{Request, SipMessage};
 use crate::parser::SipParser;
-
 use crate::transport::{SipTransport, TransportProtocol};
 
 /// A mock transport, for testing purposes
