@@ -244,7 +244,7 @@ impl Endpoint {
     }
 
     async fn select_transport(&self, uri: &Uri) -> Result<(TransportHandle, SocketAddr)> {
-        self.transport_layer().resolve_and_aquire(&uri).await
+        self.transport_layer().aquire_transport(&uri).await
     }
 
     // RFC 3261 - 18.2.2 Sending Responses

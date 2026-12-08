@@ -175,9 +175,7 @@ pub struct TransportMessage {
 
 impl TransportLayer {
     // RFC 3263 Section 4
-    // RFC 3263 Section 4.1
-    // RFC 3263 Section 4.2
-    pub(crate) async fn resolve_and_aquire(
+    pub(crate) async fn aquire_transport(
         &self,
         uri: &Uri,
     ) -> Result<(TransportHandle, SocketAddr)> {

@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use crate::message::{Request, SipMessage};
 use crate::parser::SipParser;
 use crate::transport::{SipTransport, TransportProtocol};
+use crate::Result;
 
 /// A mock transport, for testing purposes
 #[derive(Clone)]
@@ -12,6 +13,41 @@ pub struct MockTransport {
     addr: SocketAddr,
     protocol: TransportProtocol,
     fail_at: Option<usize>,
+}
+
+#[async_trait::async_trait]
+impl SipTransport for MockTransport {
+    async fn send_msg(&self, buf: &[u8], address: &SocketAddr) -> Result<usize> {
+        let current_count = self.push_msg((buf.to_vec(), *address));
+
+        if let Some(fail_at) = self.fail_at
+            && fail_at == current_count
+        {
+            return Err(crate::Error::Transport("Simulated failure".into()));
+        }
+
+        Ok(buf.len())
+    }
+
+    fn remote_addr(&self) -> Option<SocketAddr> {
+        None
+    }
+
+    fn protocol(&self) -> TransportProtocol {
+        self.protocol
+    }
+
+    fn local_addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    fn is_reliable(&self) -> bool {
+        self.protocol.is_reliable()
+    }
+
+    fn is_secure(&self) -> bool {
+        self.protocol.is_secure()
+    }
 }
 
 impl MockTransport {
@@ -69,41 +105,5 @@ impl MockTransport {
         let mut guard = self.sent.lock().unwrap();
         guard.push((buf_vec, address));
         guard.len()
-    }
-}
-
-#[cfg(test)]
-#[async_trait::async_trait]
-impl SipTransport for MockTransport {
-    async fn send_msg(&self, buf: &[u8], address: &SocketAddr) -> crate::Result<usize> {
-        let current_count = self.push_msg((buf.to_vec(), *address));
-
-        if let Some(fail_at) = self.fail_at
-            && fail_at == current_count
-        {
-            return Err(crate::Error::Transport("Simulated failure".into()));
-        }
-
-        Ok(buf.len())
-    }
-
-    fn remote_addr(&self) -> Option<SocketAddr> {
-        None
-    }
-
-    fn protocol(&self) -> TransportProtocol {
-        self.protocol
-    }
-
-    fn local_addr(&self) -> SocketAddr {
-        self.addr
-    }
-
-    fn is_reliable(&self) -> bool {
-        self.protocol.is_reliable()
-    }
-
-    fn is_secure(&self) -> bool {
-        self.protocol.is_secure()
     }
 }
