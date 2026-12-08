@@ -10,7 +10,6 @@ pub(crate) mod error;
 pub mod macros;
 pub mod message;
 pub(crate) mod parser;
-pub mod resolver;
 pub mod transaction;
 pub mod transport;
 pub mod ua;

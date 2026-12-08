@@ -19,7 +19,6 @@ pub struct TlsTransport {
     bind_addr: SocketAddr,
     /// Connected remote address.
     remote_addr: SocketAddr,
-
     /// The tls writer.
     write_half: Mutex<WriteHalf<TlsStream>>,
 }
@@ -61,6 +60,7 @@ impl SipTransport for TlsTransport {
 impl TlsTransport {
     #[cfg(feature = "rustls-tls")]
     pub(super) async fn connect_rustls(
+        socket_addr: SocketAddr,
         domain: &str,
         connector: &tokio_rustls::TlsConnector,
         transport_layer: &TransportLayer,
@@ -72,7 +72,7 @@ impl TlsTransport {
 
         use crate::transport::decode::StreamingDecoder;
 
-        let stream = TcpStream::connect(domain).await?;
+        let stream = TcpStream::connect(socket_addr).await?;
 
         let bind_addr = stream.local_addr()?;
         let remote_addr = stream.peer_addr()?;
@@ -110,17 +110,16 @@ impl TlsTransport {
 
     #[cfg(feature = "native-tls")]
     pub(super) async fn connect_native_tls(
+        socket_addr: SocketAddr,
         domain: &str,
         connector: &tokio_native_tls::TlsConnector,
         transport_layer: &TransportLayer,
     ) -> Result<TransportHandle> {
+        use crate::transport::decode::StreamingDecoder;
         use std::io;
-
         use tokio_util::codec::FramedRead;
 
-        use crate::transport::decode::StreamingDecoder;
-
-        let stream = TcpStream::connect(domain).await?;
+        let stream = TcpStream::connect(socket_addr).await?;
 
         let bind_addr = stream.local_addr()?;
         let remote_addr = stream.peer_addr()?;

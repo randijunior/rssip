@@ -15,9 +15,7 @@ pub use plugin::{Plugin, Takeable};
 use utils::encode::Encode;
 
 use self::plugin::Plugins;
-use super::resolver::{LookupAddress, SipHost};
 use crate::Result;
-use crate::error::Error;
 use crate::message::headers::{Accept, Allow, Header, Headers, Route, Supported};
 use crate::message::status_code::StatusCode;
 use crate::message::uri::{Host, HostPort, NameAddr, Uri};
@@ -227,41 +225,26 @@ impl Endpoint {
         }
 
         let (host_port, proto) = target.host_port.clone();
-        let domain = SipHost {
+
+        let uri = Uri {
             host_port,
-            protocol: Some(proto),
+            transport_param: Some(proto),
+            ..Default::default()
         };
+        let (transport, socket_addr) = self.select_transport(&uri).await?;
 
-        let addresses = self.transport_layer().resolver().resolve(&domain).await?;
+        transport.send_msg(&response.encoded, &socket_addr).await?;
 
-        for addr in addresses {
-            let LookupAddress {
-                socket_addr,
-                protocol,
-            } = addr;
-            let transport = match self
-                .transport_layer()
-                .select_transport(socket_addr, protocol)
-                .await
-            {
-                Ok(selected) => selected,
-                Err(_) => continue,
-            };
+        target.transport = Some(TargetTransportInfo {
+            transport,
+            socket_addr,
+        });
 
-            if transport
-                .send_msg(&response.encoded, &socket_addr)
-                .await
-                .is_ok()
-            {
-                target.transport = Some(TargetTransportInfo {
-                    transport,
-                    socket_addr,
-                });
-                return Ok(());
-            }
-        }
+        Ok(())
+    }
 
-        Err(Error::Transport("Failed to send response!".to_owned()))
+    async fn select_transport(&self, uri: &Uri) -> Result<(TransportHandle, SocketAddr)> {
+        self.transport_layer().resolve_and_aquire(&uri).await
     }
 
     // RFC 3261 - 18.2.2 Sending Responses
@@ -376,37 +359,11 @@ impl Endpoint {
         mut request: Request,
         target: Option<(TransportHandle, SocketAddr)>,
     ) -> Result<OutgoingRequest> {
-        let (transport, socket_addr) = 'label: {
-            if let Some(target) = target {
-                target
-            } else {
-                let new_request_uri = self.process_route_set(&mut request);
-                let addrs = self.transport_layer().resolve_uri(&new_request_uri).await?;
-
-                for addr in addrs {
-                    let LookupAddress {
-                        socket_addr,
-                        protocol,
-                    } = addr;
-
-                    match self
-                        .transport_layer()
-                        .select_transport(socket_addr, protocol)
-                        .await
-                    {
-                        Ok(selected) => break 'label (selected, socket_addr),
-                        Err(err) => {
-                            log::error!("{}", err);
-                            continue;
-                        }
-                    };
-                }
-
-                return Err(Error::Transport(format!(
-                    "No transport found for : {}",
-                    new_request_uri
-                )));
-            }
+        let (transport, socket_addr) = if let Some(target) = target {
+            target
+        } else {
+            let new_request_uri = self.process_route_set(&mut request);
+            self.select_transport(&new_request_uri).await?
         };
         log::debug!(
             "Resolved target: transport={}, addr={}",

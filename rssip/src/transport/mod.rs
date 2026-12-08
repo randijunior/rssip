@@ -16,16 +16,17 @@
 //! - [`ws`]:  SIP over WebSocket transport implementation.
 
 use std::net::{IpAddr, SocketAddr};
+use std::ops;
 use std::result::Result as StdResult;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
-use std::{io, ops};
 
 use async_trait::async_trait;
 use bytes::Bytes;
 
 use self::incoming::{IncomingInfo, IncomingRequest, IncomingResponse, MandatoryHeaders};
+use self::resolver::{DefaultResolver, DomainResolver, LookupAddress, SipHost};
 use self::tcp::TcpTransport;
 use self::ws::WebSocketTransport;
 use crate::endpoint::{Endpoint, WeakEndpointHandle};
@@ -33,7 +34,8 @@ use crate::error::{Error, Result};
 use crate::message::SipMessage;
 use crate::message::uri::{HostPort, Scheme, Uri};
 use crate::parser::SipParser;
-use crate::resolver::{DefaultResolver, DomainResolver, ServerAddresses, SipHost};
+#[cfg(any(feature = "native-tls", feature = "rustls-tls"))]
+use crate::transport::tls::TlsTransport;
 
 // Core Transport modules
 mod decode;
@@ -44,6 +46,7 @@ pub(crate) mod mock;
 
 pub mod incoming;
 pub mod outgoing;
+pub mod resolver;
 pub mod tcp;
 #[cfg(any(feature = "native-tls", feature = "rustls-tls"))]
 pub mod tls;
@@ -60,17 +63,6 @@ pub const KEEPALIVE_RESPONSE: &[u8] = b"\r\n";
 pub const MSG_HEADERS_END: &[u8] = b"\r\n\r\n";
 
 type TransportMap = rustc_hash::FxHashMap<TransportKey, TransportHandle>;
-
-#[derive(Clone)]
-pub struct TransportLayer {
-    endpoint: WeakEndpointHandle,
-    domain_resolver: DomainResolver,
-    transports: Arc<Mutex<TransportMap>>,
-    #[cfg(feature = "rustls-tls")]
-    rustls_connector: Option<tokio_rustls::TlsConnector>,
-    #[cfg(feature = "native-tls")]
-    native_tls_connector: Option<tokio_native_tls::TlsConnector>,
-}
 
 /// Trait for all SIP transport implementations.
 #[async_trait]
@@ -110,6 +102,28 @@ pub trait SipTransport: Send + Sync + 'static {
 pub struct TransportHandle {
     /// Shared transport instance.
     shared: Arc<dyn SipTransport>,
+}
+
+#[derive(Clone)]
+pub struct TransportLayer {
+    endpoint: WeakEndpointHandle,
+    resolver: DomainResolver,
+    transports: Arc<Mutex<TransportMap>>,
+    #[cfg(feature = "rustls-tls")]
+    rustls_connector: Option<tokio_rustls::TlsConnector>,
+    #[cfg(feature = "native-tls")]
+    native_tls_connector: Option<tokio_native_tls::TlsConnector>,
+}
+
+#[derive(Default)]
+pub(crate) struct TransportLayerBuilder {
+    transports: TransportMap,
+    endpoint: Option<WeakEndpointHandle>,
+    resolver: Option<DomainResolver>,
+    #[cfg(feature = "rustls-tls")]
+    rustls_connector: Option<tokio_rustls::TlsConnector>,
+    #[cfg(feature = "native-tls")]
+    native_tls_connector: Option<tokio_native_tls::TlsConnector>,
 }
 
 /// Unique key for a transport instance.
@@ -159,59 +173,93 @@ pub struct TransportMessage {
     pub packet: Packet,
 }
 
-#[derive(Default)]
-pub(crate) struct TransportLayerBuilder {
-    transports: TransportMap,
-    endpoint: Option<WeakEndpointHandle>,
-    domain_resolver: Option<DomainResolver>,
-    #[cfg(feature = "rustls-tls")]
-    rustls_connector: Option<tokio_rustls::TlsConnector>,
-    #[cfg(feature = "native-tls")]
-    native_tls_connector: Option<tokio_native_tls::TlsConnector>,
-}
-
 impl TransportLayer {
-    pub(crate) async fn select_transport(
+    // RFC 3263 Section 4
+    // RFC 3263 Section 4.1
+    // RFC 3263 Section 4.2
+    pub(crate) async fn resolve_and_aquire(
         &self,
-        socket_addr: SocketAddr,
-        protocol: TransportProtocol,
-    ) -> Result<TransportHandle> {
-        let key = TransportKey {
-            socket_addr,
-            protocol,
+        uri: &Uri,
+    ) -> Result<(TransportHandle, SocketAddr)> {
+        let host = uri.maddr_param.as_ref().unwrap_or(&uri.host_port.host);
+        let transport = match uri.transport_param {
+            Some(transport) => transport,
+            None => TransportProtocol::from_scheme(uri.scheme),
         };
-        if let Some(transport) = self.get_transport(&key) {
-            return Ok(transport);
-        }
-        if let TransportProtocol::Tcp = protocol {
-            TcpTransport::connect(socket_addr, self).await
-        } else if let TransportProtocol::Ws | TransportProtocol::Wss = protocol {
-            let url = if protocol == TransportProtocol::Ws {
-                format!("ws://{socket_addr}")
-            } else {
-                format!("wss://{socket_addr}")
-            };
-            let timeout = Duration::from_secs(1);
-            WebSocketTransport::connect(url, timeout, self).await
-        } else if let TransportProtocol::Tls = protocol {
-            #[cfg(feature = "rustls-tls")]
-            if let Some(connector) = &self.rustls_connector {
-                use crate::transport::tls::TlsTransport;
+        let host_port = HostPort {
+            host: host.to_owned(),
+            port: uri.host_port.port,
+        };
+        
+        let sip_host = SipHost {
+            host_port,
+            protocol: Some(transport),
+        };
 
-                TlsTransport::connect_rustls(&socket_addr.to_string(), connector, self).await
-            } else {
-                Err(Error::UnsupportedTransport)
+        for addr in self.resolver.resolve(&sip_host).await? {
+            let LookupAddress {
+                socket_addr,
+                protocol,
+            } = addr;
+
+            let key = TransportKey {
+                socket_addr,
+                protocol,
+            };
+
+            if let Some(transport) = self.get_transport(&key) {
+                return Ok((transport, socket_addr));
             }
-            #[cfg(feature = "native-tls")]
-            if let Some(connector) = &self.native_tls_connector {
-                use crate::transport::tls::TlsTransport;
-                TlsTransport::connect_native_tls(&socket_addr.to_string(), connector, self).await
-            } else {
-                Err(Error::UnsupportedTransport)
+
+            let result = match protocol {
+                TransportProtocol::Tcp => TcpTransport::connect(socket_addr, self).await,
+                TransportProtocol::Ws | TransportProtocol::Wss => {
+                    let scheme = if protocol == TransportProtocol::Wss {
+                        "wss"
+                    } else {
+                        "ws"
+                    };
+                    let url = format!("{scheme}://{socket_addr}");
+                    WebSocketTransport::connect(url, Duration::from_secs(1), self).await
+                }
+                TransportProtocol::Tls => 'tls: {
+                    let server_name = host.to_string();
+
+                    #[cfg(feature = "rustls-tls")]
+                    if let Some(connector) = &self.rustls_connector {
+                        break 'tls TlsTransport::connect_rustls(
+                            socket_addr,
+                            &server_name,
+                            connector,
+                            self,
+                        )
+                        .await;
+                    }
+                    #[cfg(feature = "native-tls")]
+                    if let Some(connector) = &self.native_tls_connector {
+                        break 'tls TlsTransport::connect_native_tls(
+                            socket_addr,
+                            &server_name,
+                            connector,
+                            self,
+                        )
+                        .await;
+                    }
+
+                    return Err(Error::UnsupportedTransport);
+                }
+                _ => break,
+            };
+
+            match result {
+                Ok(t) => return Ok((t, socket_addr)),
+                Err(_) => continue,
             }
-        } else {
-            Err(Error::UnsupportedTransport)
         }
+        Err(Error::Transport(format!(
+            "No transport found for : {}",
+            uri
+        )))
     }
 
     /// Add a new transport to the transports.
@@ -264,28 +312,6 @@ impl TransportLayer {
             .values()
             .find(|transport| transport.protocol() == proto)
             .cloned()
-    }
-
-    // RFC 3263 Section 4
-    // RFC 3263 Section 4.1
-    // RFC 3263 Section 4.2
-    pub async fn resolve_uri(&self, uri: &Uri) -> io::Result<ServerAddresses> {
-        let host = uri.maddr_param.as_ref().unwrap_or(&uri.host_port.host);
-        let transport = match uri.transport_param {
-            Some(transport) => transport,
-            None => TransportProtocol::from_scheme(uri.scheme),
-        };
-        let port = uri.host_port.port;
-        let host_port = HostPort {
-            host: host.to_owned(),
-            port,
-        };
-        let sip_host = SipHost {
-            host_port,
-            protocol: Some(transport),
-        };
-
-        self.domain_resolver.resolve(&sip_host).await
     }
 
     pub(self) fn receive_message(&self, message: TransportMessage) {
@@ -348,7 +374,7 @@ impl TransportLayer {
     }
 
     pub fn resolver(&self) -> &DomainResolver {
-        &self.domain_resolver
+        &self.resolver
     }
 }
 
@@ -481,7 +507,7 @@ impl TransportLayerBuilder {
         self.endpoint = Some(endpoint);
     }
     pub fn with_domain_resolver(&mut self, resolver: DomainResolver) {
-        self.domain_resolver = Some(resolver);
+        self.resolver = Some(resolver);
     }
     #[cfg(feature = "rustls-tls")]
     pub fn with_rustls_connector(&mut self, connector: tokio_rustls::TlsConnector) {
@@ -496,7 +522,7 @@ impl TransportLayerBuilder {
         TransportLayer {
             transports: Arc::new(Mutex::new(self.transports)),
             endpoint: self.endpoint.unwrap_or_default(),
-            domain_resolver: self.domain_resolver.unwrap_or(DefaultResolver.into()),
+            resolver: self.resolver.unwrap_or(DefaultResolver.into()),
             #[cfg(feature = "native-tls")]
             native_tls_connector: self.native_tls_connector,
             #[cfg(feature = "rustls-tls")]

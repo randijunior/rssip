@@ -7,7 +7,7 @@ use crate::endpoint::{EndpointInner, WeakEndpointHandle};
 use crate::message::headers::{Accept, Allow, Supported};
 use crate::message::media_type::MediaType;
 use crate::message::method::SipMethod;
-use crate::resolver::{DomainResolver, SipDomainResolver};
+use crate::transport::resolver::{DomainResolver, SipDomainResolver};
 use crate::transport::tcp::TcpListener;
 use crate::transport::udp::UdpTransport;
 use crate::transport::ws::WebSocketListener;
