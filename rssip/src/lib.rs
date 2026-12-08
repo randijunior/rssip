@@ -20,6 +20,9 @@ pub use rustls;
 #[cfg(feature = "rustls-tls")]
 pub use tokio_rustls;
 
+#[cfg(feature = "rustls-tls")]
+pub use webpki_roots;
+
 #[cfg(feature = "native-tls")]
 pub use tokio_native_tls;
 

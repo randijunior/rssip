@@ -31,6 +31,7 @@ rustc-hash = "2.1.1"
 rustls = { workspace = true, optional = true }
 tokio-rustls = { workspace = true, optional = true }
 tokio-native-tls = { workspace = true, optional = true }
+webpki-roots = { version = "1", optional = true }
 
 [features]
 default = []
@@ -38,6 +39,7 @@ default = []
 rustls-tls = [
     "dep:rustls",
     "dep:tokio-rustls",
+    "dep:webpki-roots",
     "tokio-rustls/ring",
     "tokio-rustls/tls12",
     "tokio-tungstenite/rustls-tls-webpki-roots",
