@@ -14,6 +14,12 @@ pub mod transaction;
 pub mod transport;
 pub mod ua;
 
+#[cfg(feature = "rustls-tls")]
+pub use rustls;
+
+#[cfg(feature = "rustls-tls")]
+pub use tokio_rustls;
+
 pub use endpoint::Endpoint;
 pub use error::Result;
 pub use media;

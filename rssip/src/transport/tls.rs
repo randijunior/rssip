@@ -82,11 +82,11 @@ impl TlsTransport {
             .to_owned();
         let stream = connector.connect(dnsname, stream).await?;
 
-        let (read, write) = split(stream);
+        let (read_half, write_half) = split(stream);
         let decoder = StreamingDecoder::new();
 
-        let read_half = FramedRead::new(read, decoder);
-        let write_half = Mutex::new(write);
+        let read_half = FramedRead::new(read_half, decoder);
+        let write_half = Mutex::new(write_half);
 
         let transport = TransportHandle::new(TlsTransport {
             bind_addr,
@@ -129,11 +129,11 @@ impl TlsTransport {
             .await
             .map_err(io::Error::other)?;
 
-        let (read, write) = split(stream);
+        let (read_half, write_half) = split(stream);
         let decoder = StreamingDecoder::new();
 
-        let read_half = FramedRead::new(read, decoder);
-        let write_half = Mutex::new(write);
+        let read_half = FramedRead::new(read_half, decoder);
+        let write_half = Mutex::new(write_half);
 
         let transport = TransportHandle::new(TlsTransport {
             bind_addr,

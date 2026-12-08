@@ -4,7 +4,6 @@ use std::convert::Infallible;
 use std::io::{Error as IoError, ErrorKind as IoErrorKind};
 use std::net::SocketAddr;
 use std::result::Result as StdResult;
-use std::sync::Once;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -61,8 +60,8 @@ impl WebSocketTransport {
     ) -> Result<TransportHandle> {
         let mut request = url.into_client_request().map_err(IoError::other)?;
 
-        let uri = request.uri();
-        if uri.scheme_str() == Some("wss") || uri.scheme_str() == Some("https") {
+        #[cfg(feature = "rustls-tls")]
+        if matches!(request.uri().scheme_str(), Some("wss") | Some("https")) {
             ensure_rustls_provider();
         }
         request
@@ -79,6 +78,7 @@ impl WebSocketTransport {
             MaybeTlsStream::Plain(tcp_stream) => {
                 (tcp_stream.local_addr()?, tcp_stream.peer_addr()?)
             }
+             #[cfg(feature = "rustls-tls")]
             MaybeTlsStream::Rustls(tls_stream) => {
                 let (tcp_stream, _) = tls_stream.get_ref();
                 (tcp_stream.local_addr()?, tcp_stream.peer_addr()?)
@@ -370,7 +370,10 @@ fn make_http_response(status: u16, message: &'static str) -> Response<Full<bytes
         .unwrap()
 }
 
+#[cfg(feature = "rustls-tls")]
 fn ensure_rustls_provider() {
+    use std::sync::Once;
+
     static INIT_CRYPTO: Once = Once::new();
 
     INIT_CRYPTO.call_once(|| {
