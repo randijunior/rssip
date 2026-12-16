@@ -5,12 +5,15 @@ use tokio_stream::StreamExt;
 use tokio_util::codec::FramedRead;
 
 use crate::Result;
-use crate::transport::decode::{FramedMessage, StreamingDecoder};
+use self::decode::{FramedMessage, StreamingDecoder};
+use crate::transport::message::{Packet, TransportMessage};
 use crate::transport::{
-    KEEPALIVE_RESPONSE, Packet, TransportHandle, TransportLayer, TransportMessage,
+    KEEPALIVE_RESPONSE, TransportHandle, TransportLayer,
 };
 
-pub(super) async fn framing_read<S>(
+pub(crate)mod decode;
+
+pub async fn read<S>(
     mut framed: FramedRead<ReadHalf<S>, StreamingDecoder>,
     peer: SocketAddr,
     transport: TransportHandle,

@@ -14,8 +14,8 @@ use crate::transaction::fsm::{State, StateMachine};
 use crate::transaction::timers::{T1, T4};
 use crate::transaction::{Role, TransactionKey};
 use crate::transport::TransportHandle;
-use crate::transport::incoming::{IncomingMessage, IncomingResponse, MandatoryHeaders};
-use crate::transport::outgoing::OutgoingRequest;
+use crate::transport::message::{IncomingMessage, IncomingResponse, MandatoryHeaders};
+use crate::transport::message::OutgoingRequest;
 use crate::{Endpoint, Result, find_map_mut_header};
 
 /// A Client Transaction.
@@ -330,9 +330,9 @@ mod tests {
     use crate::test_utils;
     use crate::transaction::fsm;
     use crate::transaction::timers::MockRetransTimer;
-    use crate::transport::incoming::{IncomingInfo, IncomingRequest};
+    use crate::transport::message::{IncomingInfo, IncomingRequest};
     use crate::transport::mock::MockTransport;
-    use crate::transport::{Packet, TransportMessage};
+    use crate::transport::message::{Packet, TransportMessage};
 
     struct ClientTestContext {
         client: ClientTransaction,

@@ -7,7 +7,7 @@ use tokio::sync::mpsc::{self};
 use crate::endpoint::{self, Takeable};
 use crate::message::method::SipMethod;
 use crate::message::uri::HostPort;
-use crate::transport::incoming::{
+use crate::transport::message::{
     IncomingInfo, IncomingMessage, IncomingRequest, IncomingResponse,
 };
 use crate::{Endpoint, RFC3261_BRANCH_ID};

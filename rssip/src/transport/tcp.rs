@@ -8,11 +8,11 @@ use tokio::net::{TcpListener as TokioTcpListener, TcpStream, ToSocketAddrs};
 use tokio::sync::Mutex;
 use tokio_util::codec::FramedRead;
 
-use super::decode::StreamingDecoder;
 use super::{SipTransport, TransportHandle, TransportProtocol};
 use crate::error::Result;
 use crate::transport::TransportLayer;
-use crate::transport::framing::framing_read;
+use crate::transport::message::framing;
+use crate::transport::message::framing::decode::StreamingDecoder;
 
 /// TCP transport implementation.
 ///
@@ -58,7 +58,7 @@ impl TcpTransport {
         let transports = transport_layer.clone();
         let tcp = transport.clone();
         tokio::spawn(async move {
-            if let Err(err) = framing_read(read_half, remote_addr, tcp, transports).await {
+            if let Err(err) = framing::read(read_half, remote_addr, tcp, transports).await {
                 log::warn!("An error occured; error = {:#}", err);
             }
         });
@@ -156,7 +156,7 @@ impl TcpListener {
         });
         transports.register_transport(transport.key(), transport.clone());
 
-        if let Err(err) = framing_read(read_half, addr, transport, transports).await {
+        if let Err(err) = framing::read(read_half, addr, transport, transports).await {
             log::warn!("An error occured; error = {:#}", err);
         }
 

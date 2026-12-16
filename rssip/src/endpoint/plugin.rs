@@ -4,8 +4,8 @@ use downcast_rs::{Downcast, impl_downcast};
 
 use crate::Endpoint;
 use crate::endpoint::EndpointBuilder;
-use crate::transport::incoming::{IncomingRequest, IncomingResponse};
-use crate::transport::outgoing::{OutgoingRequest, OutgoingResponse};
+use crate::transport::message::{IncomingRequest, IncomingResponse};
+use crate::transport::message::{OutgoingRequest, OutgoingResponse};
 
 /// A trait for endpoint plugin.
 #[async_trait::async_trait]

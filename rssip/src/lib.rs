@@ -29,8 +29,8 @@ pub use tokio_native_tls;
 pub use endpoint::Endpoint;
 pub use error::Result;
 pub use media;
-pub use transport::incoming::{IncomingMessage, IncomingRequest, IncomingResponse};
-pub use transport::outgoing::{OutgoingRequest, OutgoingResponse};
+pub use transport::message::{IncomingMessage, IncomingRequest, IncomingResponse};
+pub use transport::message::{OutgoingRequest, OutgoingResponse};
 pub mod utils {
     pub use utils::local_ip;
 
@@ -84,8 +84,9 @@ mod test_utils {
     use crate::message::method::SipMethod;
     use crate::message::uri::Uri;
     use crate::transaction::TsxPlugin;
-    use crate::transport::incoming::{IncomingInfo, IncomingRequest, MandatoryHeaders};
-    use crate::transport::{Packet, TransportHandle, TransportMessage};
+    use crate::transport::message::{Packet, TransportMessage};
+use crate::transport::message::{IncomingInfo, IncomingRequest, MandatoryHeaders};
+    use crate::transport::{TransportHandle};
     use crate::ua::dialog::DialogPlugin;
 
     pub async fn create_test_endpoint() -> Endpoint {

@@ -20,12 +20,13 @@ use std::ops;
 use std::result::Result as StdResult;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration};
 
 use async_trait::async_trait;
-use bytes::Bytes;
 
-use self::incoming::{IncomingInfo, IncomingRequest, IncomingResponse, MandatoryHeaders};
+
+use self::message::{IncomingInfo, IncomingRequest, IncomingResponse, MandatoryHeaders};
+use self::message::TransportMessage;
 use self::resolver::{DefaultResolver, DomainResolver, LookupAddress, SipHost};
 use self::tcp::TcpTransport;
 use self::ws::WebSocketTransport;
@@ -37,15 +38,7 @@ use crate::parser::SipParser;
 #[cfg(any(feature = "native-tls", feature = "rustls-tls"))]
 use crate::transport::tls::TlsTransport;
 
-// Core Transport modules
-mod decode;
-mod framing;
-
-#[cfg(test)]
-pub(crate) mod mock;
-
-pub mod incoming;
-pub mod outgoing;
+pub mod message;
 pub mod resolver;
 pub mod tcp;
 #[cfg(any(feature = "native-tls", feature = "rustls-tls"))]
@@ -153,25 +146,7 @@ pub enum TransportProtocol {
     Sctp,
 }
 
-/// A raw network packet.
-#[derive(Clone)]
-pub struct Packet {
-    /// Raw packet payload.
-    pub data: Bytes,
-    /// Remote address of the sender.
-    pub source: SocketAddr,
-    /// Time when the packet was received.
-    pub time: SystemTime,
-}
 
-/// A network packet received through a transport.
-#[derive(Clone)]
-pub struct TransportMessage {
-    /// Transport that received the packet.
-    pub transport: TransportHandle,
-    /// The raw packet data and metadata.
-    pub packet: Packet,
-}
 
 impl TransportLayer {
     // RFC 3263 Section 4
@@ -188,7 +163,7 @@ impl TransportLayer {
             host: host.to_owned(),
             port: uri.host_port.port,
         };
-        
+
         let sip_host = SipHost {
             host_port,
             protocol: Some(transport),
@@ -217,41 +192,51 @@ impl TransportLayer {
                     } else {
                         "ws"
                     };
-                    let url = format!("{scheme}://{socket_addr}");
+                    let url = format!("{scheme}://{}", sip_host.host_port.host);
                     WebSocketTransport::connect(url, Duration::from_secs(1), self).await
                 }
-                TransportProtocol::Tls => 'tls: {
-                    let server_name = host.to_string();
+                TransportProtocol::Tls => {
+                    #[cfg(any(feature = "native-tls", feature = "rustls-tls"))]
+                    'tls: {
+                        let server_name = host.to_string();
 
-                    #[cfg(feature = "rustls-tls")]
-                    if let Some(connector) = &self.rustls_connector {
-                        break 'tls TlsTransport::connect_rustls(
-                            socket_addr,
-                            &server_name,
-                            connector,
-                            self,
-                        )
-                        .await;
-                    }
-                    #[cfg(feature = "native-tls")]
-                    if let Some(connector) = &self.native_tls_connector {
-                        break 'tls TlsTransport::connect_native_tls(
-                            socket_addr,
-                            &server_name,
-                            connector,
-                            self,
-                        )
-                        .await;
+                        #[cfg(feature = "rustls-tls")]
+                        if let Some(connector) = &self.rustls_connector {
+                            break 'tls TlsTransport::connect_rustls(
+                                socket_addr,
+                                &server_name,
+                                connector,
+                                self,
+                            )
+                            .await;
+                        }
+
+                        #[cfg(feature = "native-tls")]
+                        if let Some(connector) = &self.native_tls_connector {
+                            break 'tls TlsTransport::connect_native_tls(
+                                socket_addr,
+                                &server_name,
+                                connector,
+                                self,
+                            )
+                            .await;
+                        }
+
+                        Err(Error::UnsupportedTransport)
                     }
 
-                    return Err(Error::UnsupportedTransport);
+                    #[cfg(not(any(feature = "native-tls", feature = "rustls-tls")))]
+                    Err(Error::UnsupportedTransport)
                 }
                 _ => break,
             };
 
             match result {
                 Ok(t) => return Ok((t, socket_addr)),
-                Err(_) => continue,
+                Err(err) => {
+                    log::error!("{err:#?}");
+                    continue;
+                }
             }
         }
         Err(Error::Transport(format!(
@@ -489,17 +474,6 @@ where
     }
 }
 
-impl Packet {
-    /// Creates a new `Packet` whith the given `data` and `source` addr.
-    pub fn new(data: Bytes, source: SocketAddr) -> Self {
-        Self {
-            data,
-            source,
-            time: SystemTime::now(),
-        }
-    }
-}
-
 impl TransportLayerBuilder {
     pub fn with_endpoint(&mut self, endpoint: WeakEndpointHandle) {
         self.endpoint = Some(endpoint);
@@ -528,3 +502,118 @@ impl TransportLayerBuilder {
         }
     }
 }
+
+
+#[cfg(test)]
+pub(crate) mod mock {
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex};
+
+use crate::message::{Request, SipMessage};
+use crate::parser::SipParser;
+use crate::transport::{SipTransport, TransportProtocol};
+use crate::Result;
+
+/// A mock transport, for testing purposes
+#[derive(Clone)]
+pub struct MockTransport {
+    sent: Arc<Mutex<Vec<(Vec<u8>, SocketAddr)>>>,
+    addr: SocketAddr,
+    protocol: TransportProtocol,
+    fail_at: Option<usize>,
+}
+
+#[async_trait::async_trait]
+impl SipTransport for MockTransport {
+    async fn send_msg(&self, buf: &[u8], address: &SocketAddr) -> Result<usize> {
+        let current_count = self.push_msg((buf.to_vec(), *address));
+
+        if let Some(fail_at) = self.fail_at
+            && fail_at == current_count
+        {
+            return Err(crate::Error::Transport("Simulated failure".into()));
+        }
+
+        Ok(buf.len())
+    }
+
+    fn remote_addr(&self) -> Option<SocketAddr> {
+        None
+    }
+
+    fn protocol(&self) -> TransportProtocol {
+        self.protocol
+    }
+
+    fn local_addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    fn is_reliable(&self) -> bool {
+        self.protocol.is_reliable()
+    }
+
+    fn is_secure(&self) -> bool {
+        self.protocol.is_secure()
+    }
+}
+
+impl MockTransport {
+    pub fn with_protocol(protocol: TransportProtocol) -> Self {
+        use std::net::Ipv4Addr;
+
+        let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let port = protocol.default_port();
+        let mock = Self {
+            sent: Default::default(),
+            addr: SocketAddr::new(ip, port),
+            protocol,
+            fail_at: None,
+        };
+
+        mock
+    }
+
+    pub fn new_udp() -> Self {
+        Self::with_protocol(TransportProtocol::Udp)
+    }
+
+    pub fn new_tcp() -> Self {
+        Self::with_protocol(TransportProtocol::Tcp)
+    }
+
+    pub fn new_tls() -> Self {
+        Self::with_protocol(TransportProtocol::Tls)
+    }
+
+    pub fn last_request(&self) -> Option<Request> {
+        self.last_message().map(|msg| {
+            if let SipMessage::Request(req) = msg {
+                Some(req)
+            } else {
+                None
+            }
+        })?
+    }
+
+    pub fn sent_count(&self) -> usize {
+        self.sent.lock().unwrap().len()
+    }
+
+    pub fn last_message(&self) -> Option<SipMessage> {
+        let guard = self.sent.lock().unwrap();
+        guard
+            .last()
+            .map(|(buff, _)| buff)
+            .cloned()
+            .map(|b| SipParser::parse(&b).unwrap())
+    }
+
+    fn push_msg(&self, (buf_vec, address): (Vec<u8>, SocketAddr)) -> usize {
+        let mut guard = self.sent.lock().unwrap();
+        guard.push((buf_vec, address));
+        guard.len()
+    }
+}
+}
+

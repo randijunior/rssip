@@ -29,8 +29,9 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 use crate::error::{Error, Result};
+use crate::transport::message::Packet;
 use crate::transport::{
-    Packet, SipTransport, TransportHandle, TransportLayer, TransportMessage, TransportProtocol,
+    SipTransport, TransportHandle, TransportLayer, TransportMessage, TransportProtocol,
 };
 
 const WS_PROTOCOL: HeaderValue = HeaderValue::from_static("sip");

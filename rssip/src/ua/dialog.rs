@@ -13,7 +13,7 @@ use crate::message::status_code::StatusCode;
 use crate::message::uri::{Scheme, SipUri, Uri};
 use crate::message::{ReasonPhrase, Request, RequestLine};
 use crate::transaction::{Role, ServerTransaction, timers};
-use crate::transport::incoming::{IncomingMessage, IncomingRequest};
+use crate::transport::message::{IncomingMessage, IncomingRequest};
 use crate::{
     Endpoint, IncomingResponse, OutgoingResponse, find_map_header, find_map_mut_header, headers,
 };

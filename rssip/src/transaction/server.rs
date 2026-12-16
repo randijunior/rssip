@@ -10,8 +10,8 @@ use crate::message::status_code::StatusCode;
 use crate::transaction::fsm::{State, StateMachine};
 use crate::transaction::timers::{T1, T2, T4};
 use crate::transaction::{TransactionEntry, TransactionKey};
-use crate::transport::incoming::{IncomingMessage, IncomingRequest};
-use crate::transport::outgoing::{OutgoingDestInfo, OutgoingResponse, TargetTransportInfo};
+use crate::transport::message::{IncomingMessage, IncomingRequest};
+use crate::transport::message::{OutgoingDestInfo, OutgoingResponse, TargetTransportInfo};
 
 const CHANNEL_RECV_BUG: &str = "receiver should exist when no provisional response is sent";
 
@@ -375,7 +375,7 @@ mod tests {
     use crate::transaction::fsm;
     use crate::transaction::timers::MockRetransTimer;
     use crate::transport::TransportHandle;
-    use crate::transport::incoming::IncomingRequest;
+    use crate::transport::message::IncomingRequest;
     use crate::transport::mock::MockTransport;
 
     struct ServerTestContext {

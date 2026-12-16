@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use tokio::net::{ToSocketAddrs, UdpSocket};
 
-use super::{Packet, SipTransport, TransportHandle, TransportProtocol};
+use super::{SipTransport, TransportHandle, TransportProtocol};
 use crate::error::Result;
+use crate::transport::message::Packet;
 use crate::transport::{KEEPALIVE_REQUEST, KEEPALIVE_RESPONSE, TransportLayer, TransportMessage};
 
 /// UDP transport implementation.

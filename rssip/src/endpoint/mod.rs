@@ -21,8 +21,8 @@ use crate::message::status_code::StatusCode;
 use crate::message::uri::{Host, HostPort, NameAddr, Uri};
 use crate::message::{ReasonPhrase, Request, Response, StatusLine};
 use crate::transaction::TsxPlugin;
-use crate::transport::incoming::{IncomingRequest, IncomingResponse};
-use crate::transport::outgoing::{
+use crate::transport::message::{IncomingRequest, IncomingResponse};
+use crate::transport::message::{
     OutgoingDestInfo, OutgoingRequest, OutgoingResponse, TargetTransportInfo,
 };
 use crate::transport::{TransportHandle, TransportLayer};
