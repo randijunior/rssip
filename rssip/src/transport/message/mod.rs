@@ -109,7 +109,7 @@ pub struct IncomingInfo {
     /// The mandatory headers extracted from the message.
     pub mandatory_headers: MandatoryHeaders,
     /// The received transport packet.
-    pub transport_msg: super::TransportMessage,
+    pub transport_msg: TransportMessage,
 }
 
 /// Represents the mandatory headers that every SIP message must contain.
