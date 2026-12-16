@@ -5,8 +5,7 @@ use rssip::IncomingRequest;
 use rssip::endpoint::{self, Endpoint, Takeable};
 use rssip::media::codec::Codec;
 use rssip::media::rtp::{RtpMessage, RtpSession};
-use rssip::media::sdp::Direction;
-use rssip::media::sdp::negotiator::SdpConfig;
+use rssip::media::sdp::{self, Attribute, Direction, MediaDescription, SessionDescription};
 use rssip::message::SipBody;
 use rssip::message::headers::Contact;
 use rssip::message::method::SipMethod;
@@ -50,13 +49,9 @@ impl endpoint::Plugin for Acceptor {
 
         session.trying().await.unwrap();
 
-        let sdp = SdpConfig::builder()
-            .address([127, 0, 0, 1])
-            .direction(Direction::SendRecv)
-            .audio(port, [Codec::ULAW, Codec::ALAW])
-            .build();
+        let sdp = build_offer(port, &[Codec::ULAW, Codec::ALAW]);
 
-        let mut accepted = session.accept(&sdp).await.unwrap();
+        let mut accepted = session.accept(sdp).await.unwrap();
 
         let local = accepted.local_sdp();
         let remote = accepted.remote_sdp();
@@ -90,6 +85,116 @@ impl endpoint::Plugin for Acceptor {
                 }
             }
         });
+    }
+}
+
+fn build_offer(port: u16, codecs: &[Codec]) -> SessionDescription {
+    let mut media_desc = MediaDescription {
+        media_type: sdp::MediaType::Audio,
+        proto: sdp::SdpTransport::RTPAVPF,
+        port,
+        number_of_ports: None,
+        media_formats: vec![],
+        title: None,
+        connection_information: None,
+        bandwidth_information: vec![],
+        attributes: vec![],
+    };
+    for codec in codecs {
+        match codec.name() {
+            "PCMU" => {
+                media_desc.attributes.push(Attribute {
+                    name: "rtpmap".to_owned(),
+                    value: Some("0 PCMU/8000".to_owned()),
+                });
+            }
+            "PCMA" => {
+                media_desc.attributes.push(Attribute {
+                    name: "rtpmap".to_owned(),
+                    value: Some("8 PCMA/8000".to_owned()),
+                });
+            }
+            "GSM" => {
+                media_desc.attributes.push(Attribute {
+                    name: "rtpmap".to_owned(),
+                    value: Some("3 GSM/8000".to_owned()),
+                });
+            }
+            "opus" => {
+                media_desc.attributes.push(Attribute {
+                    name: "rtpmap".to_owned(),
+                    value: Some("96 opus/48000/2".to_owned()),
+                });
+            }
+            "telephone-event" => {
+                media_desc.attributes.push(Attribute {
+                    name: "rtpmap".to_owned(),
+                    value: Some("101 telephone-event/8000".to_owned()),
+                });
+                media_desc.attributes.push(Attribute {
+                    name: "fmtp".to_owned(),
+                    value: Some("101 0-16".to_owned()),
+                });
+            }
+            _ => {
+                media_desc.attributes.push(Attribute {
+                    name: "rtpmap".to_owned(),
+                    value: Some(format!(
+                        "{}/{}/{}/{}/",
+                        codec.pt(),
+                        codec.name(),
+                        codec.clock_rate(),
+                        codec.channels()
+                    )),
+                });
+            }
+        }
+        media_desc.media_formats.push(codec.pt().to_string());
+    }
+
+    media_desc.attributes.push(Attribute {
+        name: "ptime".to_owned(),
+        value: Some("20".to_owned()),
+    });
+    media_desc.attributes.push(Attribute {
+        name: "maxptime".to_owned(),
+        value: Some("150".to_owned()),
+    });
+
+    media_desc.attributes.push(Attribute {
+        name: Direction::SendRecv.to_string(),
+        value: None,
+    });
+
+    SessionDescription {
+        origin: sdp::Origin {
+            user: "-".to_owned(),
+            session_id: rand::random::<u64>(),
+            session_version: rand::random::<u64>(),
+            nettype: sdp::NetType::IN,
+            addrtype: sdp::AddrType::IP4,
+            unicast_address: std::net::Ipv4Addr::LOCALHOST.to_string(),
+        },
+        session_name: "-".to_owned(),
+        session_information: None,
+        uri: None,
+        email_address: None,
+        phone_number: None,
+        connection_information: Some(sdp::ConnectionInformation {
+            nettype: sdp::NetType::IN,
+            addrtype: sdp::AddrType::IP4,
+            connection_address: std::net::Ipv4Addr::LOCALHOST.into(),
+        }),
+        bandwidth_information: vec![],
+        attributes: vec![],
+        time: vec![sdp::TimeDescription {
+            time_active: sdp::TimeActive {
+                start_time: 0,
+                stop_time: 0,
+            },
+            repeat_times: vec![],
+        }],
+        media: vec![media_desc],
     }
 }
 

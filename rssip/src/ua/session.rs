@@ -1,5 +1,5 @@
 use media::sdp::SessionDescription;
-use media::sdp::negotiator::{Negotiator, SdpConfig};
+use media::sdp::negotiator::Negotiator;
 use media::sdp::parser::SdpParser;
 use utils::encode::Encode;
 
@@ -41,7 +41,7 @@ pub struct InvitationParams {
     pub from_uri: SipUri,
     pub to_uri: SipUri,
     pub contact: Option<SipUri>,
-    pub sdp: Option<SdpConfig>,
+    pub sdp: Option<SessionDescription>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,8 +82,8 @@ impl Session<Calling> {
 
         let mut negotiator = Negotiator::default();
 
-        if let Some(params) = sdp {
-            let offer = negotiator.generate_offer(&params)?;
+        if let Some(sdp) = sdp {
+            let offer = negotiator.generate_offer(sdp)?;
             let encoded = offer.encode()?;
             let sip_body = SipBody::from(bytes::Bytes::from(encoded));
 
@@ -108,7 +108,10 @@ impl Session<Calling> {
         Ok(response)
     }
 
-    pub async fn receive_answer(mut self, sdp: Option<&SdpConfig>) -> Result<Session<Accepted>> {
+    pub async fn receive_answer(
+        mut self,
+        sdp: Option<&SessionDescription>,
+    ) -> Result<Session<Accepted>> {
         let Calling {
             mut dialog,
             client_tsx,
@@ -234,7 +237,7 @@ impl Session<Incoming> {
         Ok(())
     }
 
-    pub async fn accept(mut self, sdp: &SdpConfig) -> Result<Session<Accepted>> {
+    pub async fn accept(mut self, sdp: SessionDescription) -> Result<Session<Accepted>> {
         let Incoming {
             server_tsx,
             mut dialog,
@@ -243,7 +246,7 @@ impl Session<Incoming> {
         let mut sip_response = dialog.create_response(&server_tsx, StatusCode::Ok, None);
 
         let our_sdp = if let Negotiator::RemoteOffered { .. } = self.negotiator {
-            let answer = self.negotiator.generate_answer(sdp)?;
+            let answer = self.negotiator.generate_answer(&sdp)?;
             answer.encode()?
         } else {
             let offer = self.negotiator.generate_offer(sdp)?;
