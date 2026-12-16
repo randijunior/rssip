@@ -1,20 +1,6 @@
-pub mod framing;
-mod packet;
-
-pub(crate) use self::packet::Packet;
-
-
-/// A network packet received through a transport.
-#[derive(Clone)]
-pub struct TransportMessage {
-    /// Transport that received the packet.
-    pub transport: super::TransportHandle,
-    /// The raw packet data and metadata.
-    pub packet: Packet,
-}
-
 use std::ops;
 use std::result::Result as StdResult;
+use std::time::SystemTime;
 
 use crate::error::{Error, Result};
 use crate::message::headers::{CSeq, CallId, From as FromHeader, Header, Headers, To, Via};
@@ -25,16 +11,47 @@ use core::fmt;
 use std::io::Write;
 use std::net::SocketAddr;
 
-
 use bytes::{BufMut, Bytes, BytesMut};
 use utils::encode::Encode;
 
+use crate::message::SipBody;
 use crate::message::headers::ContentLength;
 use crate::message::uri::HostPort;
-use crate::message::{SipBody};
 
 use crate::transport::{TransportHandle, TransportProtocol};
 
+pub(crate) mod framing;
+
+/// A message received through a transport.
+#[derive(Clone)]
+pub struct TransportMessage {
+    /// Transport that received the packet.
+    pub transport: TransportHandle,
+    /// The raw packet data and metadata.
+    pub packet: Packet,
+}
+
+/// A raw network packet.
+#[derive(Clone)]
+pub struct Packet {
+    /// Raw packet payload.
+    pub data: Bytes,
+    /// Remote address of the sender.
+    pub source: SocketAddr,
+    /// Time when the packet was received.
+    pub time: SystemTime,
+}
+
+impl Packet {
+    /// Creates a new `Packet` whith the given `data` and `source` addr.
+    pub fn new(data: Bytes, source: SocketAddr) -> Self {
+        Self {
+            data,
+            source,
+            time: SystemTime::now(),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub enum IncomingMessage {
@@ -164,8 +181,6 @@ impl TryFrom<&Headers> for MandatoryHeaders {
         })
     }
 }
-
-
 
 /// This type represents an outbound SIP request.
 pub struct OutgoingRequest {
@@ -299,6 +314,3 @@ fn write_body<W: Write>(writer: &mut W, body: Option<&SipBody>) -> std::io::Resu
     }
     Ok(())
 }
-
-
-

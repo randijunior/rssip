@@ -79,7 +79,7 @@ impl WebSocketTransport {
             MaybeTlsStream::Plain(tcp_stream) => {
                 (tcp_stream.local_addr()?, tcp_stream.peer_addr()?)
             }
-             #[cfg(feature = "rustls-tls")]
+            #[cfg(feature = "rustls-tls")]
             MaybeTlsStream::Rustls(tls_stream) => {
                 let (tcp_stream, _) = tls_stream.get_ref();
                 (tcp_stream.local_addr()?, tcp_stream.peer_addr()?)

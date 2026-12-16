@@ -84,9 +84,9 @@ mod test_utils {
     use crate::message::method::SipMethod;
     use crate::message::uri::Uri;
     use crate::transaction::TsxPlugin;
+    use crate::transport::TransportHandle;
+    use crate::transport::message::{IncomingInfo, IncomingRequest, MandatoryHeaders};
     use crate::transport::message::{Packet, TransportMessage};
-use crate::transport::message::{IncomingInfo, IncomingRequest, MandatoryHeaders};
-    use crate::transport::{TransportHandle};
     use crate::ua::dialog::DialogPlugin;
 
     pub async fn create_test_endpoint() -> Endpoint {
