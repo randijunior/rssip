@@ -11,8 +11,8 @@ use tokio_util::codec::FramedRead;
 use super::{SipTransport, TransportHandle, TransportProtocol};
 use crate::error::Result;
 use crate::transport::TransportLayer;
-use crate::transport::message::framing;
 use crate::transport::message::decode::StreamingDecoder;
+use crate::transport::message::framing;
 
 /// TCP transport implementation.
 ///

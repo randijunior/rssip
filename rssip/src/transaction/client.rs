@@ -60,11 +60,20 @@ impl ClientTransaction {
         let via = match find_map_mut_header!(headers, Via) {
             Some(via) => via,
             None => {
-                let sent_by = outgoing.target_info.transport.local_addr().into();
-                let transport = outgoing.target_info.transport.protocol();
+                let (transport, _remote) = outgoing
+                    .target
+                    .selected
+                    .clone()
+                    .expect("sould always exists at this point");
+                let sent_by = transport.local_addr();
+                let transport = transport.protocol();
                 let branch = crate::generate_branch();
-                let via =
-                    Via::new_with_transport(transport, sent_by, Some(branch), Some(Rport(None)));
+                let via = Via::new_with_transport(
+                    transport,
+                    sent_by.into(),
+                    Some(branch),
+                    Some(Rport(None)),
+                );
 
                 let header = headers.insert_mut(0, Header::Via(via));
 
@@ -137,11 +146,11 @@ impl ClientTransaction {
         .into_headers();
 
         let request = Request::with_headers(SipMethod::Ack, target, headers);
-        let target_info = outgoing.target_info.clone();
+        let target = outgoing.target.clone();
 
         OutgoingRequest {
             request,
-            target_info,
+            target,
             encoded: Default::default(),
         }
     }
@@ -296,12 +305,13 @@ impl ClientTransaction {
     }
 
     fn is_reliable(&self) -> bool {
-        self.request.target_info.transport.is_reliable()
+        self.request.target.protocol.is_reliable()
     }
 
     fn is_unreliable(&self) -> bool {
-        self.request.target_info.transport.is_unreliable()
+        self.request.target.protocol.is_unreliable()
     }
+
     pub(crate) fn request(&self) -> &OutgoingRequest {
         &self.request
     }

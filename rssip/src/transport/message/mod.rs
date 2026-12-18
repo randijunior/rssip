@@ -7,7 +7,6 @@ use crate::message::headers::{CSeq, CallId, From as FromHeader, Header, Headers,
 use crate::message::{Request, Response};
 use crate::parser::HeaderParse;
 
-use core::fmt;
 use std::io::Write;
 use std::net::SocketAddr;
 
@@ -20,8 +19,8 @@ use crate::message::uri::HostPort;
 
 use crate::transport::{TransportHandle, TransportProtocol};
 
-pub(crate) mod framing;
 pub(crate) mod decode;
+pub(crate) mod framing;
 
 /// A message received through a transport.
 #[derive(Clone)]
@@ -30,28 +29,6 @@ pub struct TransportMessage {
     pub transport: TransportHandle,
     /// The raw packet data and metadata.
     pub packet: Packet,
-}
-
-/// A raw network packet.
-#[derive(Clone)]
-pub struct Packet {
-    /// Raw packet payload.
-    pub data: Bytes,
-    /// Remote address of the sender.
-    pub source: SocketAddr,
-    /// Time when the packet was received.
-    pub time: SystemTime,
-}
-
-impl Packet {
-    /// Creates a new `Packet` whith the given `data` and `source` addr.
-    pub fn new(data: Bytes, source: SocketAddr) -> Self {
-        Self {
-            data,
-            source,
-            time: SystemTime::now(),
-        }
-    }
 }
 
 #[derive(Clone)]
@@ -111,6 +88,35 @@ pub struct IncomingInfo {
     pub mandatory_headers: MandatoryHeaders,
     /// The received transport packet.
     pub transport_msg: TransportMessage,
+}
+
+#[derive(Clone)]
+pub struct TransportTarget {
+    pub host: HostPort,
+    pub protocol: TransportProtocol,
+    pub selected: Option<(TransportHandle, SocketAddr)>,
+}
+
+/// A raw network packet.
+#[derive(Clone)]
+pub struct Packet {
+    /// Raw packet payload.
+    pub data: Bytes,
+    /// Remote address of the sender.
+    pub source: SocketAddr,
+    /// Time when the packet was received.
+    pub time: SystemTime,
+}
+
+impl Packet {
+    /// Creates a new `Packet` whith the given `data` and `source` addr.
+    pub fn new(data: Bytes, source: SocketAddr) -> Self {
+        Self {
+            data,
+            source,
+            time: SystemTime::now(),
+        }
+    }
 }
 
 /// Represents the mandatory headers that every SIP message must contain.
@@ -188,7 +194,7 @@ pub struct OutgoingRequest {
     /// The SIP request.
     pub request: Request,
     /// Metadata about how the message will be sent.
-    pub target_info: TargetTransportInfo,
+    pub target: TransportTarget,
     /// Message encoded representation.
     pub encoded: Bytes,
 }
@@ -198,36 +204,9 @@ pub struct OutgoingResponse {
     /// The SIP response.
     pub response: Response,
     /// Metadata about how the message will be sent.
-    pub(crate) dest_info: OutgoingDestInfo,
+    pub(crate) target: TransportTarget,
     /// Message encoded representation.
     pub(crate) encoded: Bytes,
-}
-
-/// Outgoing message info.
-#[derive(Clone)]
-pub struct TargetTransportInfo {
-    /// The socket this message should be sent to.
-    pub socket_addr: SocketAddr,
-    /// The transport to use for sending the message.
-    pub transport: TransportHandle,
-}
-
-#[derive(Clone)]
-pub struct OutgoingDestInfo {
-    pub host_port: (HostPort, TransportProtocol),
-    pub transport: Option<TargetTransportInfo>,
-}
-
-impl fmt::Display for OutgoingDestInfo {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if let Some(TargetTransportInfo { socket_addr, .. }) = self.transport {
-            write!(f, "{socket_addr}")?;
-        } else {
-            write!(f, "{}", self.host_port.0.host)?;
-        }
-
-        Ok(())
-    }
 }
 
 impl ops::Deref for OutgoingRequest {
@@ -240,14 +219,6 @@ impl ops::Deref for OutgoingRequest {
 impl ops::DerefMut for OutgoingRequest {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.request
-    }
-}
-
-impl OutgoingResponse {
-    pub fn encoded_str(&self) -> &str {
-        // SAFETY: An parsed OutgoingResponse is aways a correctly
-        // encoded UTF-8 string.
-        unsafe { std::str::from_utf8_unchecked(&self.encoded) }
     }
 }
 

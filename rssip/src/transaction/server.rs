@@ -10,8 +10,9 @@ use crate::message::status_code::StatusCode;
 use crate::transaction::fsm::{State, StateMachine};
 use crate::transaction::timers::{T1, T2, T4};
 use crate::transaction::{TransactionEntry, TransactionKey};
-use crate::transport::message::{IncomingMessage, IncomingRequest};
-use crate::transport::message::{OutgoingDestInfo, OutgoingResponse, TargetTransportInfo};
+use crate::transport::message::{
+    IncomingMessage, IncomingRequest, OutgoingResponse, TransportTarget,
+};
 
 const CHANNEL_RECV_BUG: &str = "receiver should exist when no provisional response is sent";
 
@@ -23,7 +24,7 @@ pub struct ServerTransaction {
     endpoint: Endpoint,
     state_machine: StateMachine,
     request: IncomingRequest,
-    target_info: Option<TargetTransportInfo>,
+    target_info: Option<TransportTarget>,
     receiver: Option<mpsc::Receiver<IncomingMessage>>,
     provisonal_retrans_handle: Option<ProvisionalRetransHandle>,
 }
@@ -240,17 +241,17 @@ impl ServerTransaction {
         reason: Option<ReasonPhrase>,
     ) -> OutgoingResponse {
         if let Some(target) = self.target_info.clone() {
-            let source_addr = target.transport.local_addr();
+            // let source_addr = target.transport.local_addr();
             let response = self.endpoint.create_response(&self.request, code, reason);
 
-            let dest_info = OutgoingDestInfo {
-                host_port: (source_addr.into(), target.transport.protocol()),
-                transport: Some(target),
-            };
+            // let dest_info = OutgoingDestInfo {
+            //     host_port: (source_addr.into(), target.transport.protocol()),
+            //     transport: Some(target),
+            // };
 
             OutgoingResponse {
                 response,
-                dest_info,
+                target,
                 encoded: Default::default(),
             }
         } else {
@@ -293,9 +294,8 @@ impl ServerTransaction {
     async fn send_response(&mut self, response: &mut OutgoingResponse) -> Result<()> {
         self.endpoint.send_outgoing_response(response).await?;
 
-        if self.target_info.is_none() {
-            self.target_info = response.dest_info.transport.clone();
-        }
+        let _r = self.target_info.insert(response.target.clone());
+
         Ok(())
     }
 
