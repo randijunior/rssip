@@ -21,11 +21,11 @@ where
     loop {
         match framed.next().await {
             Some(Ok(FramedMessage::Complete(data))) => {
-                let packet = Packet::new(data, peer);
-                let transport = transport.clone();
-                let msg = TransportMessage { transport, packet };
-
-                transports.receive_message(msg);
+                let transport_msg = TransportMessage {
+                    transport: transport.clone(),
+                    packet: Packet::new(data, peer),
+                };
+                transports.receive_message(transport_msg);
             }
             Some(Ok(FramedMessage::KeepaliveRequest)) => {
                 transport.send_msg(KEEPALIVE_RESPONSE, &peer).await?;
@@ -35,7 +35,11 @@ where
                 return Err(err.into());
             }
             None => {
-                log::info!("TCP connection disconnected: {}", peer);
+                log::info!(
+                    "{} connection disconnected: {}",
+                    transport.protocol().as_upper_case(),
+                    peer
+                );
                 transports.remove_transport(&transport.key());
                 break;
             }
