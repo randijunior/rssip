@@ -21,6 +21,7 @@ use crate::message::uri::HostPort;
 use crate::transport::{TransportHandle, TransportProtocol};
 
 pub(crate) mod framing;
+pub(crate) mod decode;
 
 /// A message received through a transport.
 #[derive(Clone)]

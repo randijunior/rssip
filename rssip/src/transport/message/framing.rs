@@ -4,12 +4,10 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadHalf};
 use tokio_stream::StreamExt;
 use tokio_util::codec::FramedRead;
 
-use self::decode::{FramedMessage, StreamingDecoder};
+use super::decode::{FramedMessage, StreamingDecoder};
 use crate::Result;
 use crate::transport::message::{Packet, TransportMessage};
 use crate::transport::{KEEPALIVE_RESPONSE, TransportHandle, TransportLayer};
-
-pub(crate) mod decode;
 
 pub async fn read<S>(
     mut framed: FramedRead<ReadHalf<S>, StreamingDecoder>,
