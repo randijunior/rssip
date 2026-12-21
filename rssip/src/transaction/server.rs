@@ -240,7 +240,7 @@ impl ServerTransaction {
         code: StatusCode,
         reason: Option<ReasonPhrase>,
     ) -> OutgoingResponse {
-        if let Some(target) = self.target_info.clone() {
+        if let Some(connect_opts) = self.target_info.clone() {
             // let source_addr = target.transport.local_addr();
             let response = self.endpoint.create_response(&self.request, code, reason);
 
@@ -251,7 +251,7 @@ impl ServerTransaction {
 
             OutgoingResponse {
                 response,
-                target,
+                connect_opts,
                 encoded: Default::default(),
             }
         } else {
@@ -294,7 +294,7 @@ impl ServerTransaction {
     async fn send_response(&mut self, response: &mut OutgoingResponse) -> Result<()> {
         self.endpoint.send_outgoing_response(response).await?;
 
-        let _r = self.target_info.insert(response.target.clone());
+        let _r = self.target_info.insert(response.connect_opts.clone());
 
         Ok(())
     }
