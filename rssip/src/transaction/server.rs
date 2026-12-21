@@ -11,7 +11,7 @@ use crate::transaction::fsm::{State, StateMachine};
 use crate::transaction::timers::{T1, T2, T4};
 use crate::transaction::{TransactionEntry, TransactionKey};
 use crate::transport::message::{
-    IncomingMessage, IncomingRequest, OutgoingResponse, TransportTarget,
+    IncomingMessage, IncomingRequest, OutgoingResponse, TransportConnectOpts,
 };
 
 const CHANNEL_RECV_BUG: &str = "receiver should exist when no provisional response is sent";
@@ -24,7 +24,7 @@ pub struct ServerTransaction {
     endpoint: Endpoint,
     state_machine: StateMachine,
     request: IncomingRequest,
-    target_info: Option<TransportTarget>,
+    target_info: Option<TransportConnectOpts>,
     receiver: Option<mpsc::Receiver<IncomingMessage>>,
     provisonal_retrans_handle: Option<ProvisionalRetransHandle>,
 }

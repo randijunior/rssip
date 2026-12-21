@@ -20,8 +20,8 @@ use crate::message::headers::{Accept, Allow, Header, Headers, Route, Supported};
 use crate::message::status_code::StatusCode;
 use crate::message::uri::{Host, HostPort, NameAddr, Uri};
 use crate::message::{ReasonPhrase, Request, Response, StatusLine};
-use crate::transaction::TsxPlugin;
-use crate::transport::message::{IncomingRequest, IncomingResponse, TransportTarget};
+use crate::transaction::{ClientTransaction, TsxPlugin};
+use crate::transport::message::{IncomingRequest, IncomingResponse, TransportConnectOpts};
 use crate::transport::message::{OutgoingRequest, OutgoingResponse};
 use crate::transport::{TransportHandle, TransportLayer};
 use crate::ua::dialog::DialogPlugin;
@@ -141,6 +141,15 @@ impl Endpoint {
         }
     }
 
+    // let transport = WebsocketTransport::conect("siphomologa2.55pbx.com/ws").await.unrwap();
+    // let request = Request { ... };
+
+    // endpoint.send_request(request);
+    // endpoint.send_request_with_transport(request, transport).unrwap();
+    pub async fn send_request(request: Request) -> Result<ClientTransaction> {
+        todo!()
+    }
+
     /// Creates a new SIP response based on an incoming
     /// request.
     pub fn create_outgoing_response(
@@ -150,11 +159,11 @@ impl Endpoint {
         reason: Option<ReasonPhrase>,
     ) -> OutgoingResponse {
         let response = self.create_response(request, code, reason);
-        let target = self.get_response_target(request);
+        let connect_opts = self.get_response_target(request);
 
         OutgoingResponse {
             response,
-            target,
+            connect_opts,
             encoded: Bytes::new(),
         }
     }
@@ -164,7 +173,7 @@ impl Endpoint {
         log::debug!(
             "Sending Request {} to /{}",
             request.request.req_line.method,
-            request.target.host
+            request.connect_opts.host_port
         );
 
         for plugin in self.inner.plugins.plugins() {
@@ -176,7 +185,7 @@ impl Endpoint {
         }
 
         let (transport, socket_addr) = request
-            .target
+            .connect_opts
             .selected
             .as_ref()
             .expect("transport should be selected at this point");
@@ -193,7 +202,7 @@ impl Endpoint {
             "Sending Response {} {} to /{}",
             response.status_line.code.as_u16(),
             response.status_line.reason.as_str(),
-            response.target.host
+            response.connect_opts.host_port
         );
 
         for plugin in self.inner.plugins.plugins() {
@@ -211,7 +220,7 @@ impl Endpoint {
 
     // RFC 3263 - 5 Server Usage
     async fn send_response(&self, response: &mut OutgoingResponse) -> Result<()> {
-        let target = &mut response.target;
+        let target = &mut response.connect_opts;
 
         if let Some((transport, addr)) = &target.selected
             && transport.send_msg(&response.encoded, &addr).await.is_ok()
@@ -220,7 +229,7 @@ impl Endpoint {
         }
 
         let uri = Uri {
-            host_port: target.host.clone(),
+            host_port: target.host_port.clone(),
             transport_param: Some(target.protocol),
             ..Default::default()
         };
@@ -238,7 +247,7 @@ impl Endpoint {
     }
 
     // RFC 3261 - 18.2.2 Sending Responses
-    pub(crate) fn get_response_target(&self, request: &IncomingRequest) -> TransportTarget {
+    pub(crate) fn get_response_target(&self, request: &IncomingRequest) -> TransportConnectOpts {
         let incoming_info = &request.incoming_info;
         let topmost_via = &incoming_info.mandatory_headers.via;
         let via_sent_by = &topmost_via.sent_by;
@@ -260,8 +269,8 @@ impl Endpoint {
                 via_sent_by.clone()
             };
 
-            return TransportTarget {
-                host,
+            return TransportConnectOpts {
+                host_port: host,
                 protocol: source_transport.protocol(),
                 selected: Some((source_transport.clone(), source_addr)),
             };
@@ -270,8 +279,8 @@ impl Endpoint {
         if let Some(maddr) = topmost_via.maddr.clone() {
             let port = via_sent_by.port.unwrap_or(5060);
 
-            return TransportTarget {
-                host: HostPort {
+            return TransportConnectOpts {
+                host_port: HostPort {
                     host: maddr,
                     port: Some(port),
                 },
@@ -284,15 +293,15 @@ impl Endpoint {
             let port = via_sent_by.port.unwrap_or(5060);
             let socket_addr = SocketAddr::new(ip_addr, port);
 
-            return TransportTarget {
-                host: socket_addr.into(),
+            return TransportConnectOpts {
+                host_port: socket_addr.into(),
                 protocol: topmost_via.transport,
                 selected: Some((source_transport.clone(), socket_addr)),
             };
         }
 
-        TransportTarget {
-            host: via_sent_by.clone(),
+        TransportConnectOpts {
+            host_port: via_sent_by.clone(),
             protocol: topmost_via.transport,
             selected: None,
         }
@@ -360,8 +369,8 @@ impl Endpoint {
 
         Ok(OutgoingRequest {
             request,
-            target: TransportTarget {
-                host: socket_addr.into(),
+            connect_opts: TransportConnectOpts {
+                host_port: socket_addr.into(),
                 protocol: transport.protocol(),
                 selected: Some((transport, socket_addr)),
             },

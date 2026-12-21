@@ -91,8 +91,8 @@ pub struct IncomingInfo {
 }
 
 #[derive(Clone)]
-pub struct TransportTarget {
-    pub host: HostPort,
+pub struct TransportConnectOpts {
+    pub host_port: HostPort,
     pub protocol: TransportProtocol,
     pub selected: Option<(TransportHandle, SocketAddr)>,
 }
@@ -194,7 +194,7 @@ pub struct OutgoingRequest {
     /// The SIP request.
     pub request: Request,
     /// Metadata about how the message will be sent.
-    pub target: TransportTarget,
+    pub connect_opts: TransportConnectOpts,
     /// Message encoded representation.
     pub encoded: Bytes,
 }
@@ -204,7 +204,7 @@ pub struct OutgoingResponse {
     /// The SIP response.
     pub response: Response,
     /// Metadata about how the message will be sent.
-    pub(crate) target: TransportTarget,
+    pub(crate) connect_opts: TransportConnectOpts,
     /// Message encoded representation.
     pub(crate) encoded: Bytes,
 }
