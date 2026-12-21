@@ -61,7 +61,7 @@ impl ClientTransaction {
             Some(via) => via,
             None => {
                 let (transport, _remote) = outgoing
-                    .target
+                    .connect_opts
                     .selected
                     .clone()
                     .expect("sould always exists at this point");
@@ -146,11 +146,11 @@ impl ClientTransaction {
         .into_headers();
 
         let request = Request::with_headers(SipMethod::Ack, target, headers);
-        let target = outgoing.target.clone();
+        let connect_opts = outgoing.connect_opts.clone();
 
         OutgoingRequest {
             request,
-            target,
+            connect_opts,
             encoded: Default::default(),
         }
     }
@@ -305,11 +305,11 @@ impl ClientTransaction {
     }
 
     fn is_reliable(&self) -> bool {
-        self.request.target.protocol.is_reliable()
+        self.request.connect_opts.protocol.is_reliable()
     }
 
     fn is_unreliable(&self) -> bool {
-        self.request.target.protocol.is_unreliable()
+        self.request.connect_opts.protocol.is_unreliable()
     }
 
     pub(crate) fn request(&self) -> &OutgoingRequest {
